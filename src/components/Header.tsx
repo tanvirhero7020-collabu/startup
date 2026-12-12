@@ -2,7 +2,6 @@ import React, {useEffect, useRef, useState} from 'react';
 import {
   ChevronDown,
   Heart,
-  Lock,
   MapPin,
   Menu,
   Search,
@@ -18,7 +17,6 @@ export type ActiveView = 'storefront' | 'admin-panel';
 interface HeaderProps {
   activeView: ActiveView;
   onChangeView: (view: ActiveView) => void;
-  onRequestAdmin: () => void;
   settings: StoreSettings;
   searchQuery: string;
   onSearchChange: (q: string) => void;
@@ -39,7 +37,6 @@ interface HeaderProps {
 export const Header: React.FC<HeaderProps> = ({
   activeView,
   onChangeView,
-  onRequestAdmin,
   settings,
   searchQuery,
   onSearchChange,
@@ -133,19 +130,6 @@ export const Header: React.FC<HeaderProps> = ({
               className="hidden sm:inline-block hover:text-[#D90479] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               Help &amp; FAQs
-            </button>
-            <button
-              type="button"
-              onClick={onRequestAdmin}
-              className={`inline-flex items-center gap-1 font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                activeView === 'admin-panel'
-                  ? 'text-[#D90479]'
-                  : 'text-[#0D2B4E] hover:text-[#D90479]'
-              }`}
-            >
-              <Lock className="w-3 h-3" aria-hidden="true" />
-              <span className="sm:hidden">Admin</span>
-              <span className="hidden sm:inline">Admin Panel</span>
             </button>
             {user ? (
               <button

@@ -15,6 +15,7 @@ import {
   Plus,
   PlusCircle,
   Radio,
+  RefreshCw,
   Search,
   Settings,
   ShoppingBag,
@@ -83,6 +84,8 @@ interface AdminDashboardProps {
     newPassword: string,
   ) => Promise<{ok: boolean; error?: string}>;
   onTestPixel: (pixelId: string) => void;
+  onRefreshOrders?: () => void;
+  isRefreshingOrders?: boolean;
 }
 
 const ADMIN_NAV: {
@@ -122,6 +125,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onUpdateSettings,
   onChangeAdminPassword,
   onTestPixel,
+  onRefreshOrders,
+  isRefreshingOrders = false,
 }) => {
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [productSearch, setProductSearch] = useState('');
@@ -517,6 +522,21 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
             <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-600" />
             <span className="tabular-nums">{liveVisitors.length} Live</span>
           </div>
+
+          {onRefreshOrders && (
+            <button
+              type="button"
+              onClick={onRefreshOrders}
+              disabled={isRefreshingOrders}
+              aria-label="Sync live orders"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 sm:py-2 border border-slate-300 hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw
+                className={`w-3.5 h-3.5 sm:w-4 sm:h-4 ${isRefreshingOrders ? 'animate-spin text-[#D90479]' : ''}`}
+              />
+              <span>Sync</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -1225,9 +1245,22 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {activeTab === 'orders' && (
             <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
               <div className="p-4 sm:p-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-                <h2 className="text-base font-bold text-slate-900">
-                  Order Fulfillment Queue
-                </h2>
+                <div className="flex items-center gap-2.5">
+                  <h2 className="text-base font-bold text-slate-900">
+                    Order Fulfillment Queue
+                  </h2>
+                  {onRefreshOrders && (
+                    <button
+                      type="button"
+                      onClick={onRefreshOrders}
+                      disabled={isRefreshingOrders}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-slate-200 hover:border-[#D90479] text-[11px] font-semibold text-slate-700 cursor-pointer"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${isRefreshingOrders ? 'animate-spin' : ''}`} />
+                      <span>{isRefreshingOrders ? 'Syncing...' : 'Refresh'}</span>
+                    </button>
+                  )}
+                </div>
                 <div className="flex flex-wrap gap-1.5">
                   {(
                     ['all', 'Confirmed', 'Packing', 'Out for Delivery', 'Delivered', 'Cancelled'] as const

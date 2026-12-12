@@ -1,4 +1,4 @@
-import React, {useEffect, useState} from 'react';
+import React, {useEffect, useRef, useState} from 'react';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -27,6 +27,7 @@ import {ProductVisual} from './ProductVisual';
 
 interface CartDrawerProps {
   isOpen: boolean;
+  initialStep?: 'cart' | 'checkout';
   onClose: () => void;
   items: CartItem[];
   products: Product[];
@@ -43,6 +44,7 @@ interface CartDrawerProps {
 
 export const CartDrawer: React.FC<CartDrawerProps> = ({
   isOpen,
+  initialStep = 'cart',
   onClose,
   items,
   products,
@@ -56,7 +58,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   onPlaceOrder,
   user,
 }) => {
-  const [step, setStep] = useState<'cart' | 'checkout' | 'confirmed'>('cart');
+  const [step, setStep] = useState<'cart' | 'checkout' | 'confirmed'>(initialStep);
+  const bodyScrollRef = useRef<HTMLDivElement>(null);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cod');
   const [customerName, setCustomerName] = useState(user?.name ?? '');
   const [phone, setPhone] = useState('');
@@ -65,7 +68,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const [formError, setFormError] = useState('');
   const [lastOrder, setLastOrder] = useState<OrderRecord | null>(null);
   const [promoInput, setPromoInput] = useState('');
-  const [appliedPromoCode, setAppliedPromoCode] = useState<string | null>(null);
+  const [appliedPromo, setAppliedPromo] = useState<PromoCode | null>(null);
+  const [promoChecking, setPromoChecking] = useState(false);
   const [promoFeedback, setPromoFeedback] = useState<{type: 'ok' | 'err'; text: string} | null>(
     null,
   );
@@ -75,6 +79,19 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       setCustomerName(user.name);
     }
   }, [user, customerName]);
+
+  useEffect(() => {
+    if (isOpen) {
+      setStep(initialStep);
+      setFormError('');
+    }
+  }, [isOpen, initialStep]);
+
+  useEffect(() => {
+    if (isOpen && bodyScrollRef.current) {
+      bodyScrollRef.current.scrollTop = 0;
+    }
+  }, [isOpen, step]);
 
   if (!isOpen) return null;
 
@@ -113,9 +130,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     return null;
   };
 
-  const activePromo = appliedPromoCode
-    ? promoCodes.find((p) => p.code.toUpperCase() === appliedPromoCode.toUpperCase())
-    : undefined;
+  const activePromo = appliedPromo ?? undefined;
 
   const activePromoProblem = activePromo ? isCouponEligible(activePromo, subtotal) : null;
   const effectivePromo = activePromo && !activePromoProblem ? activePromo : undefined;
@@ -134,36 +149,51 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const maxAvailablePromoDiscount = Math.max(0, subtotal - prepayDiscount);
   promoDiscount = Math.min(promoDiscount, maxAvailablePromoDiscount);
 
-  const availableCoupons = promoCodes.filter(
-    (c) =>
-      c.isActive &&
-      (!c.expiresAt || c.expiresAt >= todayStr) &&
-      (!c.usageLimit || c.usedCount < c.usageLimit),
-  );
-
-  const handleApplyPromo = (codeCandidate?: string) => {
+  const handleApplyPromo = async (codeCandidate?: string) => {
     const rawCode = (codeCandidate ?? promoInput).trim().toUpperCase();
     if (!rawCode) {
       setPromoFeedback({type: 'err', text: 'Enter a promo code first.'});
       return;
     }
-    const found = promoCodes.find((p) => p.code.toUpperCase() === rawCode);
-    if (!found) {
-      setPromoFeedback({type: 'err', text: `Promo code "${rawCode}" is invalid.`});
-      return;
+
+    setPromoChecking(true);
+    setPromoFeedback(null);
+    try {
+      let found: PromoCode | undefined = promoCodes.find(
+        (p) => p.code.toUpperCase() === rawCode,
+      );
+      if (!found) {
+        const res = await fetch('/api/promos/validate', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({code: rawCode}),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as {promo?: PromoCode};
+          if (data.promo) found = data.promo;
+        }
+      }
+      if (!found) {
+        setPromoFeedback({type: 'err', text: `Promo code "${rawCode}" is invalid.`});
+        return;
+      }
+      const problem = isCouponEligible(found, subtotal);
+      if (problem) {
+        setPromoFeedback({type: 'err', text: problem});
+        return;
+      }
+      setAppliedPromo(found);
+      setPromoInput(found.code);
+      setPromoFeedback({type: 'ok', text: `Coupon "${found.code}" applied!`});
+    } catch {
+      setPromoFeedback({type: 'err', text: 'Could not verify promo code right now.'});
+    } finally {
+      setPromoChecking(false);
     }
-    const problem = isCouponEligible(found, subtotal);
-    if (problem) {
-      setPromoFeedback({type: 'err', text: problem});
-      return;
-    }
-    setAppliedPromoCode(found.code);
-    setPromoInput(found.code);
-    setPromoFeedback({type: 'ok', text: `Coupon "${found.code}" applied!`});
   };
 
   const handleRemovePromo = () => {
-    setAppliedPromoCode(null);
+    setAppliedPromo(null);
     setPromoInput('');
     setPromoFeedback(null);
   };
@@ -209,7 +239,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     setFormError('');
 
     const order: OrderRecord = {
-      id: `ST-${Math.floor(1050 + Math.random() * 8900)}`,
+      id: `ST-${Date.now().toString().slice(-4)}${Math.floor(10 + Math.random() * 90)}`,
       createdAt: new Date().toLocaleString(),
       customerName: customerName.trim(),
       phone: phone.trim(),
@@ -235,7 +265,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
     onPlaceOrder(order);
     setLastOrder(order);
-    setAppliedPromoCode(null);
+    setAppliedPromo(null);
     setPromoInput('');
     setPromoFeedback(null);
     setStep('confirmed');
@@ -260,7 +290,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Drawer Header */}
-        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 flex items-center justify-between">
+        <div className="px-4 sm:px-5 py-3 sm:py-3.5 border-b border-slate-200 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
             {step === 'checkout' && (
               <button
@@ -272,7 +302,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 <ArrowLeft className="w-4 h-4" />
               </button>
             )}
-            <h2 className="text-lg font-bold text-slate-900">
+            <h2 className="text-base sm:text-lg font-bold text-slate-900">
               {step === 'cart' && 'Shopping Cart'}
               {step === 'checkout' && 'Checkout Details'}
               {step === 'confirmed' && 'Order Confirmed'}
@@ -290,7 +320,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         </div>
 
         {/* Drawer Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5">
+        <div ref={bodyScrollRef} className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4">
           {step === 'confirmed' && lastOrder ? (
             <div className="py-6 space-y-5">
               <div className="text-center space-y-2">
@@ -662,130 +692,120 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               )}
             </form>
           )}
-        </div>
 
-        {/* Drawer Footer */}
-        {resolvedItems.length > 0 && step !== 'confirmed' && (
-          <div className="p-4 sm:p-5 border-t border-slate-200 bg-slate-50 space-y-3">
-            {/* Promo Code & Coupon Box */}
-            <div className="bg-white border border-slate-200 rounded-xl p-3 space-y-2">
-              {effectivePromo ? (
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <div className="flex items-center gap-1.5 text-emerald-700 font-semibold min-w-0">
-                    <Tag className="w-3.5 h-3.5 shrink-0" />
-                    <span className="font-mono">{effectivePromo.code}</span>
-                    <span className="truncate font-normal text-slate-600">
-                      (-৳{promoDiscount.toLocaleString()})
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleRemovePromo}
-                    className="text-slate-400 hover:text-rose-600 font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    Remove
-                  </button>
-                </div>
-              ) : (
-                <>
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="text"
-                      value={promoInput}
-                      onChange={(e) => {
-                        setPromoInput(e.target.value.toUpperCase());
-                        if (promoFeedback) setPromoFeedback(null);
-                      }}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          handleApplyPromo();
-                        }
-                      }}
-                      placeholder="Promo code (e.g. WELCOME10)"
-                      className="flex-1 min-w-0 px-2.5 py-1.5 text-base sm:text-xs font-mono uppercase border border-slate-300 rounded-lg focus:outline-none focus:border-[#D90479]"
-                    />
+          {/* Promo Code & Cost Breakdown (inside scrollable body so Checkout Details is never crushed on mobile) */}
+          {resolvedItems.length > 0 && step !== 'confirmed' && (
+            <div className="pt-2 space-y-3 border-t border-slate-200">
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2">
+                {effectivePromo ? (
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-1.5 text-emerald-700 font-semibold min-w-0">
+                      <Tag className="w-3.5 h-3.5 shrink-0" />
+                      <span className="font-mono">{effectivePromo.code}</span>
+                      <span className="truncate font-normal text-slate-600">
+                        (-৳{promoDiscount.toLocaleString()})
+                      </span>
+                    </div>
                     <button
                       type="button"
-                      onClick={() => handleApplyPromo()}
-                      className="px-3 py-1.5 bg-[#0D2B4E] hover:bg-[#D90479] text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      onClick={handleRemovePromo}
+                      className="text-slate-400 hover:text-rose-600 font-semibold whitespace-nowrap shrink-0 cursor-pointer"
                     >
-                      Apply
+                      Remove
                     </button>
                   </div>
-
-                  {activePromoProblem && (
-                    <p className="text-[11px] font-medium text-amber-700">{activePromoProblem}</p>
-                  )}
-
-                  {promoFeedback && promoFeedback.type === 'err' && (
-                    <p className="text-[11px] font-medium text-rose-600">{promoFeedback.text}</p>
-                  )}
-
-                  {availableCoupons.length > 0 && (
-                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                      <span className="text-[11px] text-slate-500">Coupons:</span>
-                      {availableCoupons.slice(0, 3).map((c) => (
-                        <button
-                          key={c.id}
-                          type="button"
-                          onClick={() => handleApplyPromo(c.code)}
-                          title={c.description}
-                          className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded border border-pink-200 bg-pink-50/60 text-[#D90479] hover:bg-pink-100 cursor-pointer"
-                        >
-                          {c.code}
-                        </button>
-                      ))}
+                ) : (
+                  <>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={promoInput}
+                        onChange={(e) => {
+                          setPromoInput(e.target.value.toUpperCase());
+                          if (promoFeedback) setPromoFeedback(null);
+                        }}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleApplyPromo();
+                          }
+                        }}
+                        placeholder="Enter promo code"
+                        className="flex-1 min-w-0 px-2.5 py-1.5 text-base sm:text-xs font-mono uppercase bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#D90479]"
+                      />
+                      <button
+                        type="button"
+                        disabled={promoChecking}
+                        onClick={() => {
+                          void handleApplyPromo();
+                        }}
+                        className="px-3 py-1.5 bg-[#0D2B4E] hover:bg-[#D90479] text-white text-xs font-semibold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-60"
+                      >
+                        {promoChecking ? '...' : 'Apply'}
+                      </button>
                     </div>
-                  )}
-                </>
-              )}
-            </div>
 
-            <div className="space-y-1.5 text-sm">
-              <div className="flex justify-between text-slate-600">
-                <span>Subtotal</span>
-                <span className="tabular-nums font-medium text-slate-900">
-                  ৳{subtotal.toLocaleString()}
-                </span>
+                    {activePromoProblem && (
+                      <p className="text-[11px] font-medium text-amber-700">{activePromoProblem}</p>
+                    )}
+
+                    {promoFeedback && promoFeedback.type === 'err' && (
+                      <p className="text-[11px] font-medium text-rose-600">{promoFeedback.text}</p>
+                    )}
+                  </>
+                )}
               </div>
-              {prepayDiscount > 0 && (
-                <div className="flex justify-between text-[#D90479]">
-                  <span>Pre-payment Savings (15%)</span>
-                  <span className="tabular-nums font-semibold">
-                    -৳{prepayDiscount.toLocaleString()}
+
+              <div className="space-y-1.5 text-sm bg-slate-50 border border-slate-200 rounded-xl p-3">
+                <div className="flex justify-between text-slate-600">
+                  <span>Subtotal</span>
+                  <span className="tabular-nums font-medium text-slate-900">
+                    ৳{subtotal.toLocaleString()}
                   </span>
                 </div>
-              )}
-              {effectivePromo && promoDiscount > 0 && (
-                <div className="flex justify-between text-emerald-700">
-                  <span>Promo Discount ({effectivePromo.code})</span>
-                  <span className="tabular-nums font-semibold">
-                    -৳{promoDiscount.toLocaleString()}
+                {prepayDiscount > 0 && (
+                  <div className="flex justify-between text-[#D90479]">
+                    <span>Pre-payment Savings (15%)</span>
+                    <span className="tabular-nums font-semibold">
+                      -৳{prepayDiscount.toLocaleString()}
+                    </span>
+                  </div>
+                )}
+                {effectivePromo && promoDiscount > 0 && (
+                  <div className="flex justify-between text-emerald-700">
+                    <span>Promo Discount ({effectivePromo.code})</span>
+                    <span className="tabular-nums font-semibold">
+                      -৳{promoDiscount.toLocaleString()}
+                    </span>
+                  </div>
+                )}
+                <div className="flex justify-between text-slate-600">
+                  <span>
+                    Delivery ({deliveryArea === 'inside_dhaka' ? 'Inside Dhaka' : 'Outside Dhaka'})
+                  </span>
+                  <span className="tabular-nums font-semibold text-slate-900">
+                    {deliveryFee === 0 ? 'Free (৳0)' : `+৳${deliveryFee}`}
                   </span>
                 </div>
-              )}
-              <div className="flex justify-between text-slate-600">
-                <span>
-                  Delivery Charge ({deliveryArea === 'inside_dhaka' ? 'Inside Dhaka' : 'Outside Dhaka'})
-                </span>
-                <span className="tabular-nums font-semibold text-slate-900">
-                  {deliveryFee === 0 ? 'Free (৳0)' : `+৳${deliveryFee}`}
-                </span>
-              </div>
-              <div className="flex justify-between text-base font-bold text-slate-900 pt-2 border-t border-slate-200">
-                <span>Total</span>
-                <span className="tabular-nums">৳{total.toLocaleString()}</span>
+                <div className="flex justify-between text-base font-bold text-slate-900 pt-1.5 border-t border-slate-200">
+                  <span>Total</span>
+                  <span className="tabular-nums text-[#D90479]">৳{total.toLocaleString()}</span>
+                </div>
               </div>
             </div>
+          )}
+        </div>
 
+        {/* Compact Sticky Action Footer */}
+        {resolvedItems.length > 0 && step !== 'confirmed' && (
+          <div className="px-4 sm:px-5 py-3 border-t border-slate-200 bg-white shrink-0">
             {step === 'cart' ? (
               <button
                 type="button"
                 onClick={() => setStep('checkout')}
                 className="w-full py-3 px-4 bg-[#D90479] hover:bg-[#B80366] text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer"
               >
-                Proceed to Checkout
+                Proceed to Checkout · ৳{total.toLocaleString()}
               </button>
             ) : (
               <button

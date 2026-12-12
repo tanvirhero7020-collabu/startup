@@ -1,7 +1,8 @@
 import React from 'react';
-import {Heart, Plus, SearchX, Share2, Star} from 'lucide-react';
+import {Flame, Heart, Plus, SearchX, Star} from 'lucide-react';
 import {CATEGORIES} from '../data/catalog';
 import {CategoryId, Product} from '../types/store';
+import {getProductDiscountPercent, isBestSaleProduct} from '../utils/productBadges';
 import {ProductVisual} from './ProductVisual';
 
 export type SortOrder = 'featured' | 'price-asc' | 'price-desc' | 'rating';
@@ -18,7 +19,6 @@ interface CatalogSectionProps {
   sortOrder: SortOrder;
   onSortChange: (sort: SortOrder) => void;
   onSelectProduct: (product: Product) => void;
-  onShareProduct: (product: Product) => void;
   onQuickAdd: (product: Product) => void;
 }
 
@@ -34,7 +34,6 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
   sortOrder,
   onSortChange,
   onSelectProduct,
-  onShareProduct,
   onQuickAdd,
 }) => {
   return (
@@ -135,6 +134,8 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
           <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-6">
             {products.map((product) => {
               const wished = wishlistIds.includes(product.id);
+              const discountPct = getProductDiscountPercent(product);
+              const bestSale = isBestSaleProduct(product);
               return (
                 <article
                   key={product.id}
@@ -153,19 +154,21 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
 
                   <button
                     type="button"
-                    onClick={() => onShareProduct(product)}
-                    aria-label={`Share ${product.name}`}
-                    className="absolute top-10 right-2 sm:top-12 sm:right-3 z-10 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white/90 border border-slate-200 flex items-center justify-center text-slate-500 hover:text-[#0D2B4E] cursor-pointer"
-                  >
-                    <Share2 className="w-3.5 h-3.5 sm:w-4 sm:h-4" aria-hidden="true" />
-                  </button>
-
-                  <button
-                    type="button"
                     onClick={() => onSelectProduct(product)}
                     className="text-left flex-1 flex flex-col cursor-pointer focus-visible:outline-2 focus-visible:outline-[#D90479]"
                   >
-                    <div className="aspect-[4/3] w-full bg-white p-2.5 sm:p-3 border-b border-slate-100 overflow-hidden flex items-center justify-center">
+                    <div className="relative aspect-[4/3] w-full bg-white p-2.5 sm:p-3 border-b border-slate-100 overflow-hidden flex items-center justify-center">
+                      {discountPct > 0 && (
+                        <span className="absolute top-2 left-2 sm:top-2.5 sm:left-2.5 z-10 inline-flex items-center px-1.5 sm:px-2 py-0.5 rounded bg-[#D90479] text-white text-[10px] sm:text-[11px] font-extrabold tracking-wide tabular-nums shadow-xs">
+                          -{discountPct}% OFF
+                        </span>
+                      )}
+                      {bestSale && (
+                        <span className="absolute bottom-2 left-2 sm:bottom-2.5 sm:left-2.5 z-10 inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded bg-[#0D2B4E]/95 text-amber-300 text-[10px] font-extrabold uppercase tracking-wider shadow-xs">
+                          <Flame className="w-2.5 h-2.5 sm:w-3 sm:h-3 fill-amber-400 text-amber-400" aria-hidden="true" />
+                          <span>Best Sale</span>
+                        </span>
+                      )}
                       <ProductVisual
                         imageSrc={product.imageSrc}
                         visualVariant={product.visualVariant}

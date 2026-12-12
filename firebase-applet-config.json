@@ -3,6 +3,7 @@
   "appId": "1:1078076539068:web:ceb29a2975d4e87a2590b9",
   "apiKey": "AIzaSyAH52xeTykEGzEYYzJHMmsLqdVHnpT5G_E",
   "authDomain": "sodium-stream-0vxch.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-startup-3e4a869c-5868-4ffd-aa25-245667b1ca58",
   "storageBucket": "sodium-stream-0vxch.firebasestorage.app",
   "messagingSenderId": "1078076539068",
   "measurementId": "",

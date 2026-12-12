@@ -7,6 +7,7 @@ export interface SmsNotificationData {
   order: OrderRecord;
   shopName: string;
   supportPhone: string;
+  deliveredLive?: boolean;
 }
 
 interface SmsNotificationToastProps {
@@ -56,7 +57,7 @@ export const SmsNotificationToast: React.FC<SmsNotificationToastProps> = ({
           </span>
           <div className="min-w-0">
             <p className="text-xs font-bold leading-tight truncate">
-              SMS Confirmation <span className="font-normal text-slate-300">(Simulated)</span>
+              {notification.deliveredLive ? 'SMS Sent to Mobile' : 'Order Confirmation SMS'}
             </p>
           </div>
         </div>

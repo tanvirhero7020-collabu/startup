@@ -20,7 +20,7 @@ import type {
   StoreSettings,
   VisualVariant,
 } from '../types/store.ts';
-import {db} from './index.ts';
+import {db, pool} from './index.ts';
 import {
   orders,
   products,
@@ -133,7 +133,149 @@ function toSettings(row: typeof storeSettings.$inferSelect): StoreSettings {
 
 let seedPromise: Promise<void> | null = null;
 
+async function ensureSchemaExists() {
+  try {
+    const check = await pool.query(`
+      SELECT
+        to_regclass('public.users') AS u,
+        to_regclass('public.user_states') AS us,
+        to_regclass('public.products') AS p,
+        to_regclass('public.promo_codes') AS pc,
+        to_regclass('public.orders') AS o,
+        to_regclass('public.reviews') AS r,
+        to_regclass('public.store_settings') AS s
+    `);
+    const row = check.rows[0] as Record<string, string | null> | undefined;
+    if (row && row.u && row.us && row.p && row.pc && row.o && row.r && row.s) {
+      return;
+    }
+  } catch {
+    // Fall through to DDL attempt
+  }
+
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS users (
+        id SERIAL PRIMARY KEY,
+        uid TEXT NOT NULL UNIQUE,
+        email TEXT NOT NULL,
+        display_name TEXT,
+        created_at TIMESTAMP DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS user_states (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+        wishlist_ids_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        cart_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        updated_at TIMESTAMP DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS products (
+        id TEXT PRIMARY KEY,
+        sku TEXT NOT NULL,
+        name TEXT NOT NULL,
+        brand TEXT NOT NULL,
+        seller_name TEXT,
+        category TEXT NOT NULL,
+        category_label TEXT NOT NULL,
+        price INTEGER NOT NULL,
+        original_price INTEGER,
+        price_max INTEGER,
+        discount_percent INTEGER,
+        rating REAL NOT NULL DEFAULT 5,
+        review_count INTEGER NOT NULL DEFAULT 0,
+        stock_count INTEGER NOT NULL DEFAULT 0,
+        image_src TEXT,
+        visual_variant TEXT,
+        is_flash_sale BOOLEAN NOT NULL DEFAULT FALSE,
+        prime_eligible BOOLEAN NOT NULL DEFAULT TRUE,
+        delivery_type TEXT NOT NULL DEFAULT 'paid',
+        stock_status TEXT NOT NULL DEFAULT 'In Stock',
+        description TEXT NOT NULL DEFAULT '',
+        highlights_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        options_json JSONB,
+        frequently_bought_with_json JSONB,
+        created_at TIMESTAMP DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS promo_codes (
+        id TEXT PRIMARY KEY,
+        code TEXT NOT NULL UNIQUE,
+        description TEXT NOT NULL DEFAULT '',
+        discount_type TEXT NOT NULL DEFAULT 'percentage',
+        discount_value INTEGER NOT NULL,
+        min_order_amount INTEGER NOT NULL DEFAULT 0,
+        max_discount_amount INTEGER,
+        usage_limit INTEGER,
+        used_count INTEGER NOT NULL DEFAULT 0,
+        expires_at TEXT,
+        is_active BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at TIMESTAMP DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS orders (
+        id TEXT PRIMARY KEY,
+        user_uid TEXT,
+        created_at_label TEXT NOT NULL,
+        customer_name TEXT NOT NULL,
+        phone TEXT NOT NULL,
+        address TEXT NOT NULL,
+        city TEXT NOT NULL,
+        delivery_area TEXT NOT NULL,
+        payment_method TEXT NOT NULL,
+        subtotal INTEGER NOT NULL,
+        discount INTEGER NOT NULL DEFAULT 0,
+        promo_code TEXT,
+        promo_discount INTEGER,
+        delivery_fee INTEGER NOT NULL DEFAULT 0,
+        total INTEGER NOT NULL,
+        status TEXT NOT NULL DEFAULT 'Confirmed',
+        items_json JSONB NOT NULL DEFAULT '[]'::jsonb,
+        created_at TIMESTAMP DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS reviews (
+        id TEXT PRIMARY KEY,
+        product_id TEXT NOT NULL,
+        user_uid TEXT,
+        author TEXT NOT NULL,
+        rating INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        comment TEXT NOT NULL,
+        verified_purchase BOOLEAN NOT NULL DEFAULT TRUE,
+        created_at_label TEXT NOT NULL,
+        admin_reply TEXT,
+        created_at TIMESTAMP DEFAULT NOW()
+      );
+
+      CREATE TABLE IF NOT EXISTS store_settings (
+        id INTEGER PRIMARY KEY,
+        shop_name TEXT NOT NULL,
+        shop_tagline TEXT NOT NULL,
+        inside_dhaka_fee INTEGER NOT NULL DEFAULT 70,
+        outside_dhaka_fee INTEGER NOT NULL DEFAULT 120,
+        free_delivery_threshold INTEGER NOT NULL DEFAULT 2000,
+        enable_free_delivery_threshold BOOLEAN NOT NULL DEFAULT FALSE,
+        support_phone TEXT NOT NULL,
+        whatsapp_number TEXT NOT NULL,
+        facebook_pixel_id TEXT NOT NULL DEFAULT '',
+        facebook_pixel_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+        admin_password TEXT NOT NULL DEFAULT 'admin123'
+      );
+    `);
+  } catch (err) {
+    const pgCode = (err as {code?: string})?.code;
+    if (pgCode === '42501') {
+      console.warn('Skipping auto-DDL (permission denied on schema public); assuming tables exist.');
+      return;
+    }
+    throw err;
+  }
+}
+
 async function ensureSeededInternal() {
+  await ensureSchemaExists();
   const existingSettings = await db.select().from(storeSettings).where(eq(storeSettings.id, 1));
   if (existingSettings.length === 0) {
     await db
@@ -342,9 +484,8 @@ export async function upsertUserState(
 export async function getStorefrontBundle() {
   try {
     await ensureSeeded();
-    const [productRows, promoRows, reviewRows, settingsRows] = await Promise.all([
+    const [productRows, reviewRows, settingsRows] = await Promise.all([
       db.select().from(products).orderBy(desc(products.createdAt)),
-      db.select().from(promoCodes).orderBy(desc(promoCodes.createdAt)),
       db.select().from(reviews).orderBy(desc(reviews.createdAt)),
       db.select().from(storeSettings).where(eq(storeSettings.id, 1)),
     ]);
@@ -354,13 +495,53 @@ export async function getStorefrontBundle() {
 
     return {
       products: productRows.map(toProduct),
-      promoCodes: promoRows.map(toPromoCode),
       reviews: reviewRows.map(toReview),
       settings: publicSettings,
     };
   } catch (error) {
     console.error('Database storefront fetch failed:', error);
     throw new Error('Database query failed. Please try again later.', {cause: error});
+  }
+}
+
+export async function getAdminPromoCodes(): Promise<PromoCode[]> {
+  try {
+    await ensureSeeded();
+    const promoRows = await db.select().from(promoCodes).orderBy(desc(promoCodes.createdAt));
+    return promoRows.map(toPromoCode);
+  } catch (error) {
+    console.error('Database admin promo fetch failed:', error);
+    throw new Error('Database query failed. Please try again later.', {cause: error});
+  }
+}
+
+export async function findPromoCodeByCode(code: string): Promise<PromoCode | null> {
+  try {
+    await ensureSeeded();
+    const cleaned = code.trim().toUpperCase();
+    if (!cleaned) return null;
+    const rows = await db
+      .select()
+      .from(promoCodes)
+      .where(sql`UPPER(${promoCodes.code}) = UPPER(${cleaned})`)
+      .limit(1);
+    return rows[0] ? toPromoCode(rows[0]) : null;
+  } catch (error) {
+    console.error('Database promo lookup failed:', error);
+    throw new Error('Database query failed. Please try again later.', {cause: error});
+  }
+}
+
+export async function getPublicSettings(): Promise<Omit<StoreSettings, 'adminPassword'>> {
+  try {
+    await ensureSeeded();
+    const rows = await db.select().from(storeSettings).where(eq(storeSettings.id, 1));
+    const full = rows[0] ? toSettings(rows[0]) : DEFAULT_SETTINGS;
+    const {adminPassword: _hidden, ...publicSettings} = full;
+    return publicSettings;
+  } catch {
+    const {adminPassword: _hidden, ...publicSettings} = DEFAULT_SETTINGS;
+    return publicSettings;
   }
 }
 
@@ -418,30 +599,57 @@ export async function getOrderById(orderId: string): Promise<OrderRecord | null>
 export async function createOrderInDb(order: OrderRecord, userUid?: string): Promise<OrderRecord> {
   try {
     await ensureSeeded();
+    const safeId =
+      typeof order.id === 'string' && order.id.trim()
+        ? order.id.trim()
+        : `ST-${Date.now().toString().slice(-6)}${Math.floor(10 + Math.random() * 90)}`;
+    const safeItems = Array.isArray(order.items) ? order.items : [];
+    const values = {
+      id: safeId,
+      userUid: userUid ?? null,
+      createdAtLabel: order.createdAt || new Date().toLocaleString(),
+      customerName: String(order.customerName || 'Customer').trim(),
+      phone: String(order.phone || '').trim(),
+      address: String(order.address || '').trim(),
+      city: String(order.city || 'Dhaka').trim(),
+      deliveryArea: order.deliveryArea === 'outside_dhaka' ? 'outside_dhaka' : 'inside_dhaka',
+      paymentMethod: order.paymentMethod === 'prepay' ? 'prepay' : 'cod',
+      subtotal: Math.round(Number(order.subtotal) || 0),
+      discount: Math.round(Number(order.discount) || 0),
+      promoCode: order.promoCode ? String(order.promoCode).trim() : null,
+      promoDiscount:
+        order.promoDiscount !== undefined && order.promoDiscount !== null
+          ? Math.round(Number(order.promoDiscount) || 0)
+          : null,
+      deliveryFee: Math.round(Number(order.deliveryFee) || 0),
+      total: Math.round(Number(order.total) || 0),
+      status: order.status || 'Confirmed',
+      itemsJson: safeItems,
+    };
+
+    const existingSameId = await db.select().from(orders).where(eq(orders.id, safeId)).limit(1);
+    if (existingSameId[0]) {
+      return toOrder(existingSameId[0]);
+    }
+
     const [inserted] = await db
       .insert(orders)
-      .values({
-        id: order.id,
-        userUid: userUid ?? null,
-        createdAtLabel: order.createdAt,
-        customerName: order.customerName,
-        phone: order.phone,
-        address: order.address,
-        city: order.city,
-        deliveryArea: order.deliveryArea,
-        paymentMethod: order.paymentMethod,
-        subtotal: order.subtotal,
-        discount: order.discount,
-        promoCode: order.promoCode ?? null,
-        promoDiscount: order.promoDiscount ?? null,
-        deliveryFee: order.deliveryFee,
-        total: order.total,
-        status: order.status,
-        itemsJson: order.items,
-      })
+      .values(values)
+      .onConflictDoNothing()
       .returning();
 
-    for (const item of order.items) {
+    if (!inserted) {
+      const retry = await db.select().from(orders).where(eq(orders.id, safeId)).limit(1);
+      if (retry[0]) return toOrder(retry[0]);
+      const fallbackId = `${safeId}-${Math.floor(10 + Math.random() * 90)}`;
+      const [retried] = await db
+        .insert(orders)
+        .values({...values, id: fallbackId})
+        .returning();
+      return toOrder(retried);
+    }
+
+    for (const item of safeItems) {
       const existing = await db.select().from(products).where(eq(products.id, item.productId));
       if (existing[0]) {
         const nextStock = Math.max(0, existing[0].stockCount - item.quantity);

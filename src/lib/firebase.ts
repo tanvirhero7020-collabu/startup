@@ -33,12 +33,29 @@ export async function authFetch(input: string, init: RequestInit = {}): Promise<
 }
 
 export async function optionalAuthFetch(input: string, init: RequestInit = {}): Promise<Response> {
-  await auth.authStateReady();
-  const user = auth.currentUser;
+  try {
+    await Promise.race([
+      auth.authStateReady(),
+      new Promise((resolve) => setTimeout(resolve, 400)),
+    ]);
+  } catch {
+    // Proceed as guest
+  }
+
   const headers = new Headers(init.headers);
+  const user = auth.currentUser;
   if (user) {
-    const token = await user.getIdToken();
-    headers.set('Authorization', `Bearer ${token}`);
+    try {
+      const token = await Promise.race([
+        user.getIdToken(),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 500)),
+      ]);
+      if (token) {
+        headers.set('Authorization', `Bearer ${token}`);
+      }
+    } catch {
+      // Proceed as guest if token refresh fails
+    }
   }
   if (typeof init.body === 'string' && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');

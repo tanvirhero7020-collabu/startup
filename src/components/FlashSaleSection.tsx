@@ -1,6 +1,7 @@
 import React, {useEffect, useState} from 'react';
-import {ArrowRight, Heart, Plus, Share2, Star, Zap} from 'lucide-react';
+import {ArrowRight, Flame, Heart, Plus, Star, Zap} from 'lucide-react';
 import {Product} from '../types/store';
+import {getProductDiscountPercent, isBestSaleProduct} from '../utils/productBadges';
 import {ProductVisual} from './ProductVisual';
 
 interface FlashSaleSectionProps {
@@ -8,7 +9,6 @@ interface FlashSaleSectionProps {
   wishlistIds: string[];
   onToggleWishlist: (productId: string) => void;
   onSelectProduct: (product: Product) => void;
-  onShareProduct: (product: Product) => void;
   onQuickAdd: (product: Product) => void;
   onShopMore: () => void;
 }
@@ -18,7 +18,6 @@ export const FlashSaleSection: React.FC<FlashSaleSectionProps> = ({
   wishlistIds,
   onToggleWishlist,
   onSelectProduct,
-  onShareProduct,
   onQuickAdd,
   onShopMore,
 }) => {
@@ -84,6 +83,8 @@ export const FlashSaleSection: React.FC<FlashSaleSectionProps> = ({
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5 sm:gap-3.5">
           {flashProducts.map((product) => {
             const wished = wishlistIds.includes(product.id);
+            const discountPct = getProductDiscountPercent(product);
+            const bestSale = isBestSaleProduct(product);
             return (
               <article
                 key={product.id}
@@ -102,19 +103,21 @@ export const FlashSaleSection: React.FC<FlashSaleSectionProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => onShareProduct(product)}
-                  aria-label={`Share ${product.name}`}
-                  className="absolute top-10 right-2 z-10 w-7 h-7 rounded-full bg-white/90 border border-slate-200 flex items-center justify-center text-slate-500 hover:text-[#0D2B4E] cursor-pointer"
-                >
-                  <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
-                </button>
-
-                <button
-                  type="button"
                   onClick={() => onSelectProduct(product)}
                   className="text-left flex-1 flex flex-col cursor-pointer focus-visible:outline-2 focus-visible:outline-[#D90479]"
                 >
-                  <div className="aspect-square w-full bg-white p-2.5 sm:p-3 flex items-center justify-center overflow-hidden border-b border-slate-100">
+                  <div className="relative aspect-square w-full bg-white p-2.5 sm:p-3 flex items-center justify-center overflow-hidden border-b border-slate-100">
+                    {discountPct > 0 && (
+                      <span className="absolute top-2 left-2 z-10 inline-flex items-center px-1.5 py-0.5 rounded bg-[#D90479] text-white text-[10px] font-extrabold tracking-wide tabular-nums shadow-xs">
+                        -{discountPct}% OFF
+                      </span>
+                    )}
+                    {bestSale && (
+                      <span className="absolute bottom-2 left-2 z-10 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#0D2B4E]/95 text-amber-300 text-[10px] font-extrabold uppercase tracking-wider shadow-xs">
+                        <Flame className="w-2.5 h-2.5 fill-amber-400 text-amber-400" aria-hidden="true" />
+                        <span>Best Sale</span>
+                      </span>
+                    )}
                     <ProductVisual
                       imageSrc={product.imageSrc}
                       visualVariant={product.visualVariant}

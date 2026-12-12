@@ -1,20 +1,20 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {
   Check,
+  Flame,
   Heart,
   MapPin,
   MessageCircle,
   Minus,
   Phone,
   Plus,
-  Share2,
   ShieldCheck,
   Star,
   Truck,
   X,
 } from 'lucide-react';
 import {DeliveryArea, Product, ProductReview, StoreSettings} from '../types/store';
-import {ProductShareLinks} from './ProductShareBar';
+import {getProductDiscountPercent, isBestSaleProduct} from '../utils/productBadges';
 import {ProductVisual} from './ProductVisual';
 
 interface ProductModalProps {
@@ -30,7 +30,6 @@ interface ProductModalProps {
   onBuyNow: (product: Product, optionLabel?: string, quantity?: number) => void;
   onAddReview: (review: Omit<ProductReview, 'id' | 'createdAt'>) => void;
   onSelectProduct: (product: Product) => void;
-  onShareCopied?: (product: Product) => void;
 }
 
 export const ProductModal: React.FC<ProductModalProps> = ({
@@ -46,7 +45,6 @@ export const ProductModal: React.FC<ProductModalProps> = ({
   onBuyNow,
   onAddReview,
   onSelectProduct,
-  onShareCopied,
 }) => {
   const [selectedOption, setSelectedOption] = useState<string | undefined>(undefined);
   const [quantity, setQuantity] = useState(1);
@@ -58,7 +56,6 @@ export const ProductModal: React.FC<ProductModalProps> = ({
   const [reviewSubmitted, setReviewSubmitted] = useState(false);
 
   const reviewsSectionRef = useRef<HTMLDivElement>(null);
-  const shareSectionRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (product) {
@@ -153,17 +150,6 @@ export const ProductModal: React.FC<ProductModalProps> = ({
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() =>
-                shareSectionRef.current?.scrollIntoView({behavior: 'smooth', block: 'center'})
-              }
-              aria-label="Share product on social media"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 hover:border-[#D90479] hover:text-[#D90479] text-xs font-medium transition-colors cursor-pointer"
-            >
-              <Share2 className="w-3.5 h-3.5" aria-hidden="true" />
-              <span className="hidden sm:inline">Share</span>
-            </button>
-            <button
-              type="button"
               onClick={() => onToggleWishlist(product.id)}
               aria-label="Toggle wishlist"
               className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-xs font-medium transition-colors cursor-pointer ${
@@ -191,7 +177,18 @@ export const ProductModal: React.FC<ProductModalProps> = ({
           {/* Primary Split: Visual + Amazon Buy Box */}
           <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
             {/* Left Visual */}
-            <div className="md:col-span-5 bg-slate-50 border border-slate-200 rounded-xl p-6 flex items-center justify-center">
+            <div className="relative md:col-span-5 bg-slate-50 border border-slate-200 rounded-xl p-6 flex items-center justify-center">
+              {getProductDiscountPercent(product) > 0 && (
+                <span className="absolute top-3 left-3 z-10 inline-flex items-center px-2 py-0.5 rounded bg-[#D90479] text-white text-xs font-extrabold tracking-wide tabular-nums shadow-xs">
+                  -{getProductDiscountPercent(product)}% OFF
+                </span>
+              )}
+              {isBestSaleProduct(product) && (
+                <span className="absolute bottom-3 left-3 z-10 inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0D2B4E]/95 text-amber-300 text-[11px] font-extrabold uppercase tracking-wider shadow-xs">
+                  <Flame className="w-3 h-3 fill-amber-400 text-amber-400" aria-hidden="true" />
+                  <span>Best Sale</span>
+                </span>
+              )}
               <div className="aspect-square w-full max-w-[280px] flex items-center justify-center">
                 <ProductVisual
                   imageSrc={product.imageSrc}
@@ -367,26 +364,6 @@ export const ProductModal: React.FC<ProductModalProps> = ({
                   <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
                   <span>WhatsApp {settings.whatsappNumber}</span>
                 </a>
-              </div>
-
-              {/* Share on Social Media */}
-              <div
-                ref={shareSectionRef}
-                className="border border-slate-200 rounded-xl p-3.5 bg-slate-50/70 space-y-2.5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-900">
-                    <Share2 className="w-3.5 h-3.5 text-[#D90479]" aria-hidden="true" />
-                    Share on Social Media
-                  </span>
-                  <span className="text-[11px] text-slate-500">Send link to friends</span>
-                </div>
-                <ProductShareLinks
-                  product={product}
-                  shopName={settings.shopName}
-                  compact
-                  onCopied={onShareCopied}
-                />
               </div>
 
               {/* Delivery Estimator + Courier Delivery Table */}

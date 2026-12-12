@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express, {type NextFunction, type Request, type Response} from 'express';
 import path from 'path';
 import {fileURLToPath} from 'url';
+import {pool} from './src/db/index.ts';
 import {
   createOrderInDb,
   createProductInDb,
@@ -9,10 +10,14 @@ import {
   createReviewInDb,
   deleteProductInDb,
   deletePromoCodeInDb,
+  ensureSeeded,
+  findPromoCodeByCode,
   getAdminOrders,
+  getAdminPromoCodes,
   getOrCreateUser,
   getOrderById,
   getOrdersForUser,
+  getPublicSettings,
   getStorefrontBundle,
   getUserState,
   replyToReviewInDb,
@@ -23,6 +28,7 @@ import {
   upsertUserState,
   verifyAdminPassword,
 } from './src/db/store.ts';
+import {sendOrderSmsNotification, sendOrderStatusSmsNotification} from './src/lib/sms.ts';
 import {type AuthRequest, optionalAuth, requireAuth} from './src/middleware/auth.ts';
 import type {OrderStatus, StoreSettings} from './src/types/store.ts';
 
@@ -49,9 +55,52 @@ async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT || 3000);
 
+  app.set('trust proxy', 1);
   app.use(express.json({limit: '6mb'}));
 
-  // Public storefront bundle (products, active/all promos, reviews, public settings)
+  // Prevent mobile browsers and proxies from caching API responses
+  app.use('/api', (_req: Request, res: Response, next: NextFunction) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+    next();
+  });
+
+  // Cross-device live visitor presence registry (25s TTL)
+  const activeVisitors = new Map<
+    string,
+    {id: string; page: string; zone: string; lastSeen: number}
+  >();
+  const getActiveVisitors = () => {
+    const cutoff = Date.now() - 25000;
+    for (const [id, entry] of activeVisitors.entries()) {
+      if (entry.lastSeen < cutoff) activeVisitors.delete(id);
+    }
+    return Array.from(activeVisitors.values()).sort((a, b) => b.lastSeen - a.lastSeen);
+  };
+
+  app.post('/api/visitors/heartbeat', (req: Request, res: Response) => {
+    const id = typeof req.body?.id === 'string' ? req.body.id.slice(0, 40) : '';
+    if (id) {
+      activeVisitors.set(id, {
+        id,
+        page: typeof req.body?.page === 'string' ? req.body.page.slice(0, 80) : 'Storefront',
+        zone: typeof req.body?.zone === 'string' ? req.body.zone.slice(0, 40) : 'Dhaka',
+        lastSeen: Date.now(),
+      });
+    }
+    res.json({ok: true});
+  });
+
+  // Cloud host health check endpoint
+  app.get('/api/health', async (_req: Request, res: Response) => {
+    try {
+      await pool.query('SELECT 1');
+      res.json({status: 'ok', database: 'connected'});
+    } catch {
+      res.status(503).json({status: 'degraded', database: 'unavailable'});
+    }
+  });
+
+  // Public storefront bundle (products, reviews, public settings — promo codes kept private)
   app.get('/api/storefront', async (_req: Request, res: Response) => {
     try {
       const bundle = await getStorefrontBundle();
@@ -59,6 +108,26 @@ async function startServer() {
     } catch (error) {
       console.error('GET /api/storefront failed:', error);
       res.status(500).json({error: 'Failed to load storefront data.'});
+    }
+  });
+
+  // Validate a single promo code typed by the shopper without exposing the full coupon list
+  app.post('/api/promos/validate', async (req: Request, res: Response) => {
+    try {
+      const code = typeof req.body?.code === 'string' ? req.body.code.trim().toUpperCase() : '';
+      if (!code) {
+        res.status(400).json({error: 'Enter a promo code first.'});
+        return;
+      }
+      const promo = await findPromoCodeByCode(code);
+      if (!promo) {
+        res.status(404).json({error: `Promo code "${code}" is invalid.`});
+        return;
+      }
+      res.json({promo});
+    } catch (error) {
+      console.error('POST /api/promos/validate failed:', error);
+      res.status(500).json({error: 'Failed to verify promo code.'});
     }
   });
 
@@ -81,7 +150,9 @@ async function startServer() {
   app.post('/api/orders', optionalAuth, async (req: AuthRequest, res: Response) => {
     try {
       const created = await createOrderInDb(req.body, req.user?.uid);
-      res.status(201).json({order: created});
+      const publicSettings = await getPublicSettings();
+      const smsStatus = await sendOrderSmsNotification(created, publicSettings);
+      res.status(201).json({order: created, smsStatus});
     } catch (error) {
       console.error('POST /api/orders failed:', error);
       res.status(500).json({error: 'Failed to place order.'});
@@ -162,8 +233,16 @@ async function startServer() {
         res.status(401).json({error: 'Incorrect Admin Password. Access denied.'});
         return;
       }
-      const allOrders = await getAdminOrders();
-      res.json({ok: true, orders: allOrders});
+      const [allOrders, promoList] = await Promise.all([
+        getAdminOrders(),
+        getAdminPromoCodes(),
+      ]);
+      res.json({
+        ok: true,
+        orders: allOrders,
+        promoCodes: promoList,
+        liveVisitors: getActiveVisitors(),
+      });
     } catch (error) {
       console.error('POST /api/admin/login failed:', error);
       res.status(500).json({error: 'Failed to verify admin password.'});
@@ -172,8 +251,15 @@ async function startServer() {
 
   app.get('/api/admin/orders', requireAdmin, async (_req: Request, res: Response) => {
     try {
-      const allOrders = await getAdminOrders();
-      res.json({orders: allOrders});
+      const [allOrders, promoList] = await Promise.all([
+        getAdminOrders(),
+        getAdminPromoCodes(),
+      ]);
+      res.json({
+        orders: allOrders,
+        promoCodes: promoList,
+        liveVisitors: getActiveVisitors(),
+      });
     } catch (error) {
       console.error('GET /api/admin/orders failed:', error);
       res.status(500).json({error: 'Failed to load orders.'});
@@ -224,6 +310,8 @@ async function startServer() {
         res.status(404).json({error: 'Order not found.'});
         return;
       }
+      const publicSettings = await getPublicSettings();
+      void sendOrderStatusSmsNotification(updated, updated.status, publicSettings);
       res.json({order: updated});
     } catch (error) {
       console.error('PATCH /api/admin/orders/:id failed:', error);
@@ -334,6 +422,10 @@ async function startServer() {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   }
+
+  ensureSeeded().catch((err) => {
+    console.warn('Initial schema/seed deferred until database is reachable:', err);
+  });
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Server listening on http://0.0.0.0:${PORT}`);

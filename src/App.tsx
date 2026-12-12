@@ -10,7 +10,6 @@ import {Footer} from './components/Footer';
 import {ActiveView, Header} from './components/Header';
 import {HeroSection} from './components/HeroSection';
 import {ProductModal} from './components/ProductModal';
-import {ProductShareModal} from './components/ProductShareBar';
 import {
   SmsNotificationData,
   SmsNotificationToast,
@@ -20,7 +19,6 @@ import {
   DEFAULT_SETTINGS,
   INITIAL_ORDERS,
   INITIAL_PRODUCTS,
-  INITIAL_PROMO_CODES,
   INITIAL_REVIEWS,
 } from './data/catalog';
 import {
@@ -242,9 +240,7 @@ function StoreApp() {
   const [reviews, setReviews] = useState<ProductReview[]>(() =>
     readStorage(STORAGE_KEYS.reviews, INITIAL_REVIEWS),
   );
-  const [promoCodes, setPromoCodes] = useState<PromoCode[]>(() =>
-    normalizePromoCodes(readStorage(STORAGE_KEYS.promos, INITIAL_PROMO_CODES)),
-  );
+  const [promoCodes, setPromoCodes] = useState<PromoCode[]>([]);
   const [wishlistIds, setWishlistIds] = useState<string[]>(() =>
     readStorage(STORAGE_KEYS.wishlist, ['organic-almond-p0173']),
   );
@@ -273,14 +269,15 @@ function StoreApp() {
   );
 
   const [activeProduct, setActiveProduct] = useState<Product | null>(null);
-  const [shareProduct, setShareProduct] = useState<Product | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
+  const [cartInitialStep, setCartInitialStep] = useState<'cart' | 'checkout'>('cart');
   const [utilityModal, setUtilityModal] = useState<
     'faq' | 'track' | 'auth' | 'wishlist' | 'admin-gate' | null
   >(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [smsNotification, setSmsNotification] = useState<SmsNotificationData | null>(null);
   const [pixelLogs, setPixelLogs] = useState<PixelEventLog[]>([]);
+  const [isRefreshingOrders, setIsRefreshingOrders] = useState(false);
 
   const visitorIdRef = useRef<string>(
     `VIS-${Math.floor(1000 + Math.random() * 9000)}`,
@@ -322,7 +319,6 @@ function StoreApp() {
       .then((data) => {
         if (cancelled || !data) return;
         if (Array.isArray(data.products)) setProducts(normalizeProducts(data.products));
-        if (Array.isArray(data.promoCodes)) setPromoCodes(normalizePromoCodes(data.promoCodes));
         if (Array.isArray(data.reviews)) setReviews(data.reviews);
         if (data.settings) setSettings(normalizeSettings(data.settings));
       })
@@ -493,11 +489,29 @@ function StoreApp() {
       try {
         localStorage.setItem(STORAGE_KEYS.visitors, JSON.stringify(updated));
       } catch {}
-      setLiveVisitors(updated);
+      setLiveVisitors((prev) => {
+        const merged = new Map<string, LiveVisitorSession>();
+        for (const v of prev) {
+          if (now - v.lastSeen < 25000) merged.set(v.id, v);
+        }
+        for (const v of updated) merged.set(v.id, v);
+        return Array.from(merged.values());
+      });
+
+      fetch('/api/visitors/heartbeat', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          id: visitorIdRef.current,
+          page: currentPageLabel,
+          zone: zoneLabel,
+        }),
+        keepalive: true,
+      }).catch(() => {});
     };
 
     syncPresence();
-    const timer = setInterval(syncPresence, 4000);
+    const timer = setInterval(syncPresence, 8000);
 
     let channel: BroadcastChannel | null = null;
     if (typeof BroadcastChannel !== 'undefined') {
@@ -579,9 +593,9 @@ function StoreApp() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEYS.promos, JSON.stringify(promoCodes));
+      localStorage.removeItem(STORAGE_KEYS.promos);
     } catch {}
-  }, [promoCodes]);
+  }, []);
 
   useEffect(() => {
     if (!toastMessage) return;
@@ -619,9 +633,68 @@ function StoreApp() {
     return fetch(url, {...init, headers});
   };
 
+  const refreshAdminOrders = async () => {
+    if (!adminSecretRef.current) return;
+    setIsRefreshingOrders(true);
+    try {
+      const [ordersRes, storefrontRes] = await Promise.all([
+        adminFetch('/api/admin/orders'),
+        fetch('/api/storefront'),
+      ]);
+      if (ordersRes.ok) {
+        const data = (await ordersRes.json()) as {
+          orders?: OrderRecord[];
+          promoCodes?: PromoCode[];
+          liveVisitors?: LiveVisitorSession[];
+        };
+        if (Array.isArray(data.orders)) {
+          setOrders(normalizeOrders(data.orders));
+        }
+        if (Array.isArray(data.promoCodes)) {
+          setPromoCodes(normalizePromoCodes(data.promoCodes));
+        }
+        if (Array.isArray(data.liveVisitors) && data.liveVisitors.length > 0) {
+          setLiveVisitors(data.liveVisitors);
+        }
+      }
+      if (storefrontRes.ok) {
+        const sf = (await storefrontRes.json()) as {
+          products?: Product[];
+          reviews?: ProductReview[];
+        };
+        if (Array.isArray(sf.products)) setProducts(normalizeProducts(sf.products));
+        if (Array.isArray(sf.reviews)) setReviews(sf.reviews);
+      }
+    } catch {
+      // Retain existing list if offline momentarily
+    } finally {
+      setIsRefreshingOrders(false);
+    }
+  };
+
+  // Keep Admin Dashboard orders and live visitors synced across devices
+  useEffect(() => {
+    if (activeView !== 'admin-panel' || !adminUnlocked) return;
+    refreshAdminOrders();
+    const timer = setInterval(refreshAdminOrders, 4000);
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        refreshAdminOrders();
+      }
+    };
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
+  }, [activeView, adminUnlocked]);
+
   const handleRequestAdmin = () => {
     if (adminUnlocked) {
       setActiveView('admin-panel');
+      refreshAdminOrders();
       window.scrollTo({top: 0, behavior: 'smooth'});
     } else {
       setUtilityModal('admin-gate');
@@ -636,10 +709,21 @@ function StoreApp() {
         body: JSON.stringify({password: passwordAttempt}),
       });
       if (!res.ok) return false;
-      const data = (await res.json()) as {ok: boolean; orders?: OrderRecord[]};
+      const data = (await res.json()) as {
+        ok: boolean;
+        orders?: OrderRecord[];
+        promoCodes?: PromoCode[];
+        liveVisitors?: LiveVisitorSession[];
+      };
       adminSecretRef.current = passwordAttempt;
       if (Array.isArray(data.orders)) {
         setOrders(normalizeOrders(data.orders));
+      }
+      if (Array.isArray(data.promoCodes)) {
+        setPromoCodes(normalizePromoCodes(data.promoCodes));
+      }
+      if (Array.isArray(data.liveVisitors) && data.liveVisitors.length > 0) {
+        setLiveVisitors(data.liveVisitors);
       }
       setAdminUnlocked(true);
       setActiveView('admin-panel');
@@ -710,6 +794,7 @@ function StoreApp() {
 
   const handleBuyNow = (product: Product, optionLabel?: string, quantity = 1) => {
     handleAddToCart(product, optionLabel, quantity);
+    setCartInitialStep('checkout');
     setCartOpen(true);
     recordPixelEvent('InitiateCheckout', `${product.name}`, {
       value: product.price * quantity,
@@ -769,21 +854,59 @@ function StoreApp() {
       value: order.total,
       currency: 'BDT',
     });
-    optionalAuthFetch('/api/orders', {
-      method: 'POST',
-      body: JSON.stringify(order),
-    }).catch(() => {});
+    const submitOrderToServer = async (attempt = 0): Promise<void> => {
+      try {
+        const res = await optionalAuthFetch('/api/orders', {
+          method: 'POST',
+          body: JSON.stringify(order),
+          keepalive: true,
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = (await res.json().catch(() => ({}))) as {
+          order?: OrderRecord;
+          smsStatus?: {sent?: boolean; mode?: 'live' | 'preview'};
+        };
+        const saved = data.order ? normalizeOrders([data.order])[0] : undefined;
+        if (saved) {
+          setOrders((prev) => [saved, ...prev.filter((o) => o.id !== order.id && o.id !== saved.id)]);
+        }
+        const finalOrder = saved ?? order;
+        const deliveredLive = Boolean(data.smsStatus?.sent);
+        setSmsNotification((prev) =>
+          prev && (prev.order.id === order.id || prev.order.id === finalOrder.id)
+            ? {...prev, order: finalOrder, deliveredLive}
+            : {
+                id: `sms-${finalOrder.id}-${Date.now()}`,
+                order: finalOrder,
+                shopName: settings.shopName,
+                supportPhone: settings.supportPhone,
+                deliveredLive,
+              },
+        );
+      } catch {
+        if (attempt < 2) {
+          setTimeout(() => {
+            submitOrderToServer(attempt + 1);
+          }, 1200);
+        }
+      }
+    };
+    submitOrderToServer();
 
     if (smsDelayTimerRef.current) {
       clearTimeout(smsDelayTimerRef.current);
     }
     smsDelayTimerRef.current = setTimeout(() => {
-      setSmsNotification({
-        id: `sms-${order.id}-${Date.now()}`,
-        order,
-        shopName: settings.shopName,
-        supportPhone: settings.supportPhone,
-      });
+      setSmsNotification((prev) =>
+        prev && prev.order.id === order.id
+          ? prev
+          : {
+              id: `sms-${order.id}-${Date.now()}`,
+              order,
+              shopName: settings.shopName,
+              supportPhone: settings.supportPhone,
+            },
+      );
     }, 500);
   };
 
@@ -881,7 +1004,6 @@ function StoreApp() {
           setActiveView(v);
           window.scrollTo({top: 0, behavior: 'smooth'});
         }}
-        onRequestAdmin={handleRequestAdmin}
         settings={settings}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
@@ -894,6 +1016,7 @@ function StoreApp() {
         deliveryArea={deliveryArea}
         onChangeDeliveryArea={setDeliveryArea}
         onOpenCart={() => {
+          setCartInitialStep('cart');
           setCartOpen(true);
           if (cart.length > 0) {
             recordPixelEvent('InitiateCheckout', `${cartCount} items in cart`, {
@@ -969,6 +1092,8 @@ function StoreApp() {
               }).catch(() => {});
             }}
             onChangeAdminPassword={handleChangeAdminPassword}
+            onRefreshOrders={refreshAdminOrders}
+            isRefreshingOrders={isRefreshingOrders}
             onTestPixel={(pixelId) => {
               initFacebookPixel(pixelId);
               setPixelLogs((prev) => [
@@ -1000,7 +1125,6 @@ function StoreApp() {
               wishlistIds={wishlistIds}
               onToggleWishlist={handleToggleWishlist}
               onSelectProduct={handleOpenProduct}
-              onShareProduct={setShareProduct}
               onQuickAdd={(product) => handleAddToCart(product)}
               onShopMore={() => {
                 setSelectedCategory('all');
@@ -1025,7 +1149,6 @@ function StoreApp() {
               sortOrder={sortOrder}
               onSortChange={setSortOrder}
               onSelectProduct={handleOpenProduct}
-              onShareProduct={setShareProduct}
               onQuickAdd={(product) => handleAddToCart(product)}
             />
           </>
@@ -1070,7 +1193,10 @@ function StoreApp() {
         </a>
         <button
           type="button"
-          onClick={() => setCartOpen(true)}
+          onClick={() => {
+            setCartInitialStep('cart');
+            setCartOpen(true);
+          }}
           className="flex flex-col items-center justify-center gap-0.5 hover:text-[#D90479]"
         >
           <ShoppingCart className="w-4 h-4" />
@@ -1102,18 +1228,11 @@ function StoreApp() {
         onBuyNow={handleBuyNow}
         onAddReview={handleAddReview}
         onSelectProduct={handleOpenProduct}
-        onShareCopied={(p) => setToastMessage(`Link copied for ${p.name}`)}
-      />
-
-      <ProductShareModal
-        product={shareProduct}
-        shopName={settings.shopName}
-        onClose={() => setShareProduct(null)}
-        onCopied={(p) => setToastMessage(`Link copied for ${p.name}`)}
       />
 
       <CartDrawer
         isOpen={cartOpen}
+        initialStep={cartInitialStep}
         onClose={() => setCartOpen(false)}
         items={cart}
         products={products}
@@ -1159,7 +1278,10 @@ function StoreApp() {
           {toastMessage.startsWith('Added ') && (
             <button
               type="button"
-              onClick={() => setCartOpen(true)}
+              onClick={() => {
+                setCartInitialStep('cart');
+                setCartOpen(true);
+              }}
               className="ml-2 text-pink-300 hover:text-white font-semibold underline shrink-0 cursor-pointer"
             >
               View Cart
