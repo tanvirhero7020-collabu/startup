@@ -1,0 +1,684 @@
+import {desc, eq, sql} from 'drizzle-orm';
+import {
+  DEFAULT_SETTINGS,
+  INITIAL_ORDERS,
+  INITIAL_PRODUCTS,
+  INITIAL_PROMO_CODES,
+  INITIAL_REVIEWS,
+} from '../data/catalog.ts';
+import type {
+  CartItem,
+  CategoryId,
+  DeliveryArea,
+  DiscountType,
+  OrderRecord,
+  OrderStatus,
+  PaymentMethod,
+  Product,
+  ProductReview,
+  PromoCode,
+  StoreSettings,
+  VisualVariant,
+} from '../types/store.ts';
+import {db} from './index.ts';
+import {
+  orders,
+  products,
+  promoCodes,
+  reviews,
+  storeSettings,
+  users,
+  userStates,
+} from './schema.ts';
+
+function toProduct(row: typeof products.$inferSelect): Product {
+  return {
+    id: row.id,
+    sku: row.sku,
+    name: row.name,
+    brand: row.brand,
+    sellerName: row.sellerName ?? undefined,
+    category: row.category as Exclude<CategoryId, 'all'>,
+    categoryLabel: row.categoryLabel,
+    price: row.price,
+    originalPrice: row.originalPrice ?? undefined,
+    priceMax: row.priceMax ?? undefined,
+    discountPercent: row.discountPercent ?? undefined,
+    rating: row.rating,
+    reviewCount: row.reviewCount,
+    stockCount: row.stockCount,
+    imageSrc: row.imageSrc ?? undefined,
+    visualVariant: (row.visualVariant as VisualVariant | null) ?? undefined,
+    isFlashSale: row.isFlashSale,
+    primeEligible: row.primeEligible,
+    deliveryType: row.deliveryType === 'free' ? 'free' : 'paid',
+    stockStatus: row.stockStatus,
+    description: row.description,
+    highlights: Array.isArray(row.highlightsJson) ? row.highlightsJson : [],
+    options: Array.isArray(row.optionsJson) ? row.optionsJson : undefined,
+    frequentlyBoughtWith: Array.isArray(row.frequentlyBoughtWithJson)
+      ? row.frequentlyBoughtWithJson
+      : undefined,
+  };
+}
+
+function toPromoCode(row: typeof promoCodes.$inferSelect): PromoCode {
+  return {
+    id: row.id,
+    code: row.code,
+    description: row.description,
+    discountType: row.discountType === 'fixed' ? 'fixed' : 'percentage',
+    discountValue: row.discountValue,
+    minOrderAmount: row.minOrderAmount,
+    maxDiscountAmount: row.maxDiscountAmount ?? undefined,
+    usageLimit: row.usageLimit ?? undefined,
+    usedCount: row.usedCount,
+    expiresAt: row.expiresAt ?? undefined,
+    isActive: row.isActive,
+  };
+}
+
+function toOrder(row: typeof orders.$inferSelect): OrderRecord {
+  return {
+    id: row.id,
+    createdAt: row.createdAtLabel,
+    customerName: row.customerName,
+    phone: row.phone,
+    address: row.address,
+    city: row.city,
+    deliveryArea: (row.deliveryArea === 'outside_dhaka'
+      ? 'outside_dhaka'
+      : 'inside_dhaka') as DeliveryArea,
+    paymentMethod: (row.paymentMethod === 'prepay' ? 'prepay' : 'cod') as PaymentMethod,
+    subtotal: row.subtotal,
+    discount: row.discount,
+    promoCode: row.promoCode ?? undefined,
+    promoDiscount: row.promoDiscount ?? undefined,
+    deliveryFee: row.deliveryFee,
+    total: row.total,
+    status: row.status as OrderStatus,
+    items: Array.isArray(row.itemsJson) ? row.itemsJson : [],
+  };
+}
+
+function toReview(row: typeof reviews.$inferSelect): ProductReview {
+  return {
+    id: row.id,
+    productId: row.productId,
+    author: row.author,
+    rating: row.rating,
+    title: row.title,
+    comment: row.comment,
+    verifiedPurchase: row.verifiedPurchase,
+    createdAt: row.createdAtLabel,
+    adminReply: row.adminReply ?? undefined,
+  };
+}
+
+function toSettings(row: typeof storeSettings.$inferSelect): StoreSettings {
+  return {
+    shopName: row.shopName,
+    shopTagline: row.shopTagline,
+    insideDhakaFee: row.insideDhakaFee,
+    outsideDhakaFee: row.outsideDhakaFee,
+    freeDeliveryThreshold: row.freeDeliveryThreshold,
+    enableFreeDeliveryThreshold: row.enableFreeDeliveryThreshold,
+    supportPhone: row.supportPhone,
+    whatsappNumber: row.whatsappNumber,
+    facebookPixelId: row.facebookPixelId,
+    facebookPixelEnabled: row.facebookPixelEnabled,
+    adminPassword: row.adminPassword,
+  };
+}
+
+let seedPromise: Promise<void> | null = null;
+
+async function ensureSeededInternal() {
+  const existingSettings = await db.select().from(storeSettings).where(eq(storeSettings.id, 1));
+  if (existingSettings.length === 0) {
+    await db
+      .insert(storeSettings)
+      .values({
+        id: 1,
+        shopName: DEFAULT_SETTINGS.shopName,
+        shopTagline: DEFAULT_SETTINGS.shopTagline,
+        insideDhakaFee: DEFAULT_SETTINGS.insideDhakaFee,
+        outsideDhakaFee: DEFAULT_SETTINGS.outsideDhakaFee,
+        freeDeliveryThreshold: DEFAULT_SETTINGS.freeDeliveryThreshold,
+        enableFreeDeliveryThreshold: DEFAULT_SETTINGS.enableFreeDeliveryThreshold,
+        supportPhone: DEFAULT_SETTINGS.supportPhone,
+        whatsappNumber: DEFAULT_SETTINGS.whatsappNumber,
+        facebookPixelId: DEFAULT_SETTINGS.facebookPixelId,
+        facebookPixelEnabled: DEFAULT_SETTINGS.facebookPixelEnabled,
+        adminPassword: DEFAULT_SETTINGS.adminPassword,
+      })
+      .onConflictDoNothing();
+  }
+
+  const existingProducts = await db.select({id: products.id}).from(products).limit(1);
+  if (existingProducts.length === 0) {
+    await db
+      .insert(products)
+      .values(
+        INITIAL_PRODUCTS.map((p) => ({
+          id: p.id,
+          sku: p.sku,
+          name: p.name,
+          brand: p.brand,
+          sellerName: p.sellerName ?? null,
+          category: p.category,
+          categoryLabel: p.categoryLabel,
+          price: p.price,
+          originalPrice: p.originalPrice ?? null,
+          priceMax: p.priceMax ?? null,
+          discountPercent: p.discountPercent ?? null,
+          rating: p.rating,
+          reviewCount: p.reviewCount,
+          stockCount: p.stockCount,
+          imageSrc: p.imageSrc ?? null,
+          visualVariant: p.visualVariant ?? null,
+          isFlashSale: Boolean(p.isFlashSale),
+          primeEligible: p.primeEligible ?? true,
+          deliveryType: p.deliveryType ?? 'paid',
+          stockStatus: p.stockStatus,
+          description: p.description,
+          highlightsJson: p.highlights,
+          optionsJson: p.options ?? null,
+          frequentlyBoughtWithJson: p.frequentlyBoughtWith ?? null,
+        })),
+      )
+      .onConflictDoNothing();
+  }
+
+  const existingPromos = await db.select({id: promoCodes.id}).from(promoCodes).limit(1);
+  if (existingPromos.length === 0) {
+    await db
+      .insert(promoCodes)
+      .values(
+        INITIAL_PROMO_CODES.map((c) => ({
+          id: c.id,
+          code: c.code,
+          description: c.description,
+          discountType: c.discountType,
+          discountValue: c.discountValue,
+          minOrderAmount: c.minOrderAmount,
+          maxDiscountAmount: c.maxDiscountAmount ?? null,
+          usageLimit: c.usageLimit ?? null,
+          usedCount: c.usedCount,
+          expiresAt: c.expiresAt ?? null,
+          isActive: c.isActive,
+        })),
+      )
+      .onConflictDoNothing();
+  }
+
+  const existingReviews = await db.select({id: reviews.id}).from(reviews).limit(1);
+  if (existingReviews.length === 0) {
+    await db
+      .insert(reviews)
+      .values(
+        INITIAL_REVIEWS.map((r) => ({
+          id: r.id,
+          productId: r.productId,
+          author: r.author,
+          rating: r.rating,
+          title: r.title,
+          comment: r.comment,
+          verifiedPurchase: r.verifiedPurchase,
+          createdAtLabel: r.createdAt,
+          adminReply: r.adminReply ?? null,
+        })),
+      )
+      .onConflictDoNothing();
+  }
+
+  const existingOrders = await db.select({id: orders.id}).from(orders).limit(1);
+  if (existingOrders.length === 0) {
+    await db
+      .insert(orders)
+      .values(
+        INITIAL_ORDERS.map((o) => ({
+          id: o.id,
+          createdAtLabel: o.createdAt,
+          customerName: o.customerName,
+          phone: o.phone,
+          address: o.address,
+          city: o.city,
+          deliveryArea: o.deliveryArea,
+          paymentMethod: o.paymentMethod,
+          subtotal: o.subtotal,
+          discount: o.discount,
+          promoCode: o.promoCode ?? null,
+          promoDiscount: o.promoDiscount ?? null,
+          deliveryFee: o.deliveryFee,
+          total: o.total,
+          status: o.status,
+          itemsJson: o.items,
+        })),
+      )
+      .onConflictDoNothing();
+  }
+}
+
+export async function ensureSeeded() {
+  if (!seedPromise) {
+    seedPromise = ensureSeededInternal().catch((err) => {
+      seedPromise = null;
+      throw err;
+    });
+  }
+  await seedPromise;
+}
+
+export async function getOrCreateUser(uid: string, email: string, displayName?: string) {
+  try {
+    const result = await db
+      .insert(users)
+      .values({uid, email, displayName: displayName ?? null})
+      .onConflictDoUpdate({
+        target: users.uid,
+        set: {email, displayName: displayName ?? null},
+      })
+      .returning();
+    return result[0];
+  } catch (error) {
+    console.error('Database user upsert failed:', error);
+    throw new Error('Database query failed. Please try again later.', {cause: error});
+  }
+}
+
+export async function getUserState(uid: string): Promise<{wishlistIds: string[]; cart: CartItem[]}> {
+  try {
+    const rows = await db
+      .select({
+        wishlistIdsJson: userStates.wishlistIdsJson,
+        cartJson: userStates.cartJson,
+      })
+      .from(userStates)
+      .innerJoin(users, eq(userStates.userId, users.id))
+      .where(eq(users.uid, uid));
+
+    if (rows.length === 0) {
+      return {wishlistIds: [], cart: []};
+    }
+    return {
+      wishlistIds: Array.isArray(rows[0].wishlistIdsJson) ? rows[0].wishlistIdsJson : [],
+      cart: Array.isArray(rows[0].cartJson) ? rows[0].cartJson : [],
+    };
+  } catch (error) {
+    console.error('Database user state read failed:', error);
+    throw new Error('Database query failed. Please try again later.', {cause: error});
+  }
+}
+
+export async function upsertUserState(
+  userId: number,
+  wishlistIds: string[],
+  cart: CartItem[],
+) {
+  try {
+    await db
+      .insert(userStates)
+      .values({
+        userId,
+        wishlistIdsJson: wishlistIds,
+        cartJson: cart,
+        updatedAt: new Date(),
+      })
+      .onConflictDoUpdate({
+        target: userStates.userId,
+        set: {
+          wishlistIdsJson: wishlistIds,
+          cartJson: cart,
+          updatedAt: new Date(),
+        },
+      });
+  } catch (error) {
+    console.error('Database user state upsert failed:', error);
+    throw new Error('Database query failed. Please try again later.', {cause: error});
+  }
+}
+
+export async function getStorefrontBundle() {
+  try {
+    await ensureSeeded();
+    const [productRows, promoRows, reviewRows, settingsRows] = await Promise.all([
+      db.select().from(products).orderBy(desc(products.createdAt)),
+      db.select().from(promoCodes).orderBy(desc(promoCodes.createdAt)),
+      db.select().from(reviews).orderBy(desc(reviews.createdAt)),
+      db.select().from(storeSettings).where(eq(storeSettings.id, 1)),
+    ]);
+
+    const fullSettings = settingsRows[0] ? toSettings(settingsRows[0]) : DEFAULT_SETTINGS;
+    const {adminPassword: _hidden, ...publicSettings} = fullSettings;
+
+    return {
+      products: productRows.map(toProduct),
+      promoCodes: promoRows.map(toPromoCode),
+      reviews: reviewRows.map(toReview),
+      settings: publicSettings,
+    };
+  } catch (error) {
+    console.error('Database storefront fetch failed:', error);
+    throw new Error('Database query failed. Please try again later.', {cause: error});
+  }
+}
+
+export async function verifyAdminPassword(candidate: string): Promise<boolean> {
+  try {
+    await ensureSeeded();
+    const rows = await db.select().from(storeSettings).where(eq(storeSettings.id, 1));
+    const currentPw = rows[0]?.adminPassword ?? DEFAULT_SETTINGS.adminPassword;
+    return candidate === currentPw;
+  } catch (error) {
+    console.error('Database admin verification failed:', error);
+    throw new Error('Database query failed. Please try again later.', {cause: error});
+  }
+}
+
+export async function getAdminOrders() {
+  try {
+    await ensureSeeded();
+    const rows = await db.select().from(orders).orderBy(desc(orders.createdAt));
+    return rows.map(toOrder);
+  } catch (error) {
+    console.error('Database admin orders fetch failed:', error);
+    throw new Error('Database query failed. Please try again later.', {cause: error});
+  }
+}
+
+export async function getOrdersForUser(uid: string) {
+  try {
+    const rows = await db
+      .select()
+      .from(orders)
+      .where(eq(orders.userUid, uid))
+      .orderBy(desc(orders.createdAt));
+    return rows.map(toOrder);
+  } catch (error) {
+    console.error('Database user orders fetch failed:', error);
+    throw new Error('Database query failed. Please try again later.', {cause: error});
+  }
+}
+
+export async function getOrderById(orderId: string): Promise<OrderRecord | null> {
+  try {
+    await ensureSeeded();
+    const rows = await db
+      .select()
+      .from(orders)
+      .where(sql`UPPER(${orders.id}) = UPPER(${orderId.trim()})`);
+    return rows[0] ? toOrder(rows[0]) : null;
+  } catch (error) {
+    console.error('Database order lookup failed:', error);
+    throw new Error('Database query failed. Please try again later.', {cause: error});
+  }
+}
+
+export async function createOrderInDb(order: OrderRecord, userUid?: string): Promise<OrderRecord> {
+  try {
+    await ensureSeeded();
+    const [inserted] = await db
+      .insert(orders)
+      .values({
+        id: order.id,
+        userUid: userUid ?? null,
+        createdAtLabel: order.createdAt,
+        customerName: order.customerName,
+        phone: order.phone,
+        address: order.address,
+        city: order.city,
+        deliveryArea: order.deliveryArea,
+        paymentMethod: order.paymentMethod,
+        subtotal: order.subtotal,
+        discount: order.discount,
+        promoCode: order.promoCode ?? null,
+        promoDiscount: order.promoDiscount ?? null,
+        deliveryFee: order.deliveryFee,
+        total: order.total,
+        status: order.status,
+        itemsJson: order.items,
+      })
+      .returning();
+
+    for (const item of order.items) {
+      const existing = await db.select().from(products).where(eq(products.id, item.productId));
+      if (existing[0]) {
+        const nextStock = Math.max(0, existing[0].stockCount - item.quantity);
+        await db
+          .update(products)
+          .set({
+            stockCount: nextStock,
+            stockStatus:
+              nextStock > 10 ? 'In Stock' : nextStock > 0 ? 'Low Stock' : 'Out of Stock',
+          })
+          .where(eq(products.id, item.productId));
+      }
+    }
+
+    if (order.promoCode) {
+      await db
+        .update(promoCodes)
+        .set({usedCount: sql`${promoCodes.usedCount} + 1`})
+        .where(sql`UPPER(${promoCodes.code}) = UPPER(${order.promoCode})`);
+    }
+
+    return toOrder(inserted);
+  } catch (error) {
+    console.error('Database order creation failed:', error);
+    throw new Error('Database query failed. Please try again later.', {cause: error});
+  }
+}
+
+export async function createProductInDb(product: Product): Promise<Product> {
+  try {
+    const [inserted] = await db
+      .insert(products)
+      .values({
+        id: product.id,
+        sku: product.sku,
+        name: product.name,
+        brand: product.brand,
+        sellerName: product.sellerName ?? null,
+        category: product.category,
+        categoryLabel: product.categoryLabel,
+        price: product.price,
+        originalPrice: product.originalPrice ?? null,
+        priceMax: product.priceMax ?? null,
+        discountPercent: product.discountPercent ?? null,
+        rating: product.rating,
+        reviewCount: product.reviewCount,
+        stockCount: product.stockCount,
+        imageSrc: product.imageSrc ?? null,
+        visualVariant: product.visualVariant ?? null,
+        isFlashSale: Boolean(product.isFlashSale),
+        primeEligible: product.primeEligible ?? true,
+        deliveryType: product.deliveryType ?? 'paid',
+        stockStatus: product.stockStatus,
+        description: product.description,
+        highlightsJson: product.highlights,
+        optionsJson: product.options ?? null,
+        frequentlyBoughtWithJson: product.frequentlyBoughtWith ?? null,
+      })
+      .returning();
+    return toProduct(inserted);
+  } catch (error) {
+    console.error('Database product insert failed:', error);
+    throw new Error('Database query failed. Please try again later.', {cause: error});
+  }
+}
+
+export async function updateProductInDb(product: Product): Promise<Product | null> {
+  try {
+    const [updated] = await db
+      .update(products)
+      .set({
+        price: product.price,
+        originalPrice: product.originalPrice ?? null,
+        discountPercent: product.discountPercent ?? null,
+        stockCount: product.stockCount,
+        stockStatus: product.stockStatus,
+        isFlashSale: Boolean(product.isFlashSale),
+        deliveryType: product.deliveryType ?? 'paid',
+      })
+      .where(eq(products.id, product.id))
+      .returning();
+    return updated ? toProduct(updated) : null;
+  } catch (error) {
+    console.error('Database product update failed:', error);
+    throw new Error('Database query failed. Please try again later.', {cause: error});
+  }
+}
+
+export async function deleteProductInDb(productId: string) {
+  try {
+    await db.delete(products).where(eq(products.id, productId));
+  } catch (error) {
+    console.error('Database product delete failed:', error);
+    throw new Error('Database query failed. Please try again later.', {cause: error});
+  }
+}
+
+export async function updateOrderStatusInDb(orderId: string, status: OrderStatus) {
+  try {
+    const [updated] = await db
+      .update(orders)
+      .set({status})
+      .where(eq(orders.id, orderId))
+      .returning();
+    return updated ? toOrder(updated) : null;
+  } catch (error) {
+    console.error('Database order status update failed:', error);
+    throw new Error('Database query failed. Please try again later.', {cause: error});
+  }
+}
+
+export async function createReviewInDb(
+  review: ProductReview,
+  userUid?: string,
+): Promise<ProductReview> {
+  try {
+    const [inserted] = await db
+      .insert(reviews)
+      .values({
+        id: review.id,
+        productId: review.productId,
+        userUid: userUid ?? null,
+        author: review.author,
+        rating: review.rating,
+        title: review.title,
+        comment: review.comment,
+        verifiedPurchase: review.verifiedPurchase,
+        createdAtLabel: review.createdAt,
+        adminReply: review.adminReply ?? null,
+      })
+      .returning();
+    return toReview(inserted);
+  } catch (error) {
+    console.error('Database review insert failed:', error);
+    throw new Error('Database query failed. Please try again later.', {cause: error});
+  }
+}
+
+export async function replyToReviewInDb(reviewId: string, reply: string) {
+  try {
+    const [updated] = await db
+      .update(reviews)
+      .set({adminReply: reply})
+      .where(eq(reviews.id, reviewId))
+      .returning();
+    return updated ? toReview(updated) : null;
+  } catch (error) {
+    console.error('Database review reply failed:', error);
+    throw new Error('Database query failed. Please try again later.', {cause: error});
+  }
+}
+
+export async function createPromoCodeInDb(promo: PromoCode): Promise<PromoCode> {
+  try {
+    const [inserted] = await db
+      .insert(promoCodes)
+      .values({
+        id: promo.id,
+        code: promo.code.toUpperCase(),
+        description: promo.description,
+        discountType: promo.discountType as DiscountType,
+        discountValue: promo.discountValue,
+        minOrderAmount: promo.minOrderAmount,
+        maxDiscountAmount: promo.maxDiscountAmount ?? null,
+        usageLimit: promo.usageLimit ?? null,
+        usedCount: promo.usedCount,
+        expiresAt: promo.expiresAt ?? null,
+        isActive: promo.isActive,
+      })
+      .returning();
+    return toPromoCode(inserted);
+  } catch (error) {
+    console.error('Database promo code create failed:', error);
+    throw new Error('Database query failed. Please try again later.', {cause: error});
+  }
+}
+
+export async function togglePromoCodeInDb(promoId: string): Promise<PromoCode | null> {
+  try {
+    const rows = await db.select().from(promoCodes).where(eq(promoCodes.id, promoId));
+    if (!rows[0]) return null;
+    const [updated] = await db
+      .update(promoCodes)
+      .set({isActive: !rows[0].isActive})
+      .where(eq(promoCodes.id, promoId))
+      .returning();
+    return updated ? toPromoCode(updated) : null;
+  } catch (error) {
+    console.error('Database promo code toggle failed:', error);
+    throw new Error('Database query failed. Please try again later.', {cause: error});
+  }
+}
+
+export async function deletePromoCodeInDb(promoId: string) {
+  try {
+    await db.delete(promoCodes).where(eq(promoCodes.id, promoId));
+  } catch (error) {
+    console.error('Database promo code delete failed:', error);
+    throw new Error('Database query failed. Please try again later.', {cause: error});
+  }
+}
+
+export async function updateStoreSettingsInDb(
+  patch: Partial<StoreSettings>,
+): Promise<Omit<StoreSettings, 'adminPassword'>> {
+  try {
+    await ensureSeeded();
+    const existing = await db.select().from(storeSettings).where(eq(storeSettings.id, 1));
+    const current = existing[0] ? toSettings(existing[0]) : DEFAULT_SETTINGS;
+    const next: StoreSettings = {
+      ...current,
+      ...patch,
+      shopName: patch.shopName?.trim() || current.shopName,
+    };
+
+    const [updated] = await db
+      .update(storeSettings)
+      .set({
+        shopName: next.shopName,
+        shopTagline: next.shopTagline,
+        insideDhakaFee: next.insideDhakaFee,
+        outsideDhakaFee: next.outsideDhakaFee,
+        freeDeliveryThreshold: next.freeDeliveryThreshold,
+        enableFreeDeliveryThreshold: next.enableFreeDeliveryThreshold,
+        supportPhone: next.supportPhone,
+        whatsappNumber: next.whatsappNumber,
+        facebookPixelId: next.facebookPixelId,
+        facebookPixelEnabled: next.facebookPixelEnabled,
+        adminPassword: next.adminPassword,
+      })
+      .where(eq(storeSettings.id, 1))
+      .returning();
+
+    const {adminPassword: _hidden, ...publicSettings} = toSettings(updated);
+    return publicSettings;
+  } catch (error) {
+    console.error('Database settings update failed:', error);
+    throw new Error('Database query failed. Please try again later.', {cause: error});
+  }
+}
