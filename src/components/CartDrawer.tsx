@@ -23,6 +23,7 @@ import {
   StoreSettings,
   UserSession,
 } from '../types/store';
+import {OrderConfetti} from './OrderConfetti';
 import {ProductVisual} from './ProductVisual';
 
 interface CartDrawerProps {
@@ -38,7 +39,9 @@ interface CartDrawerProps {
   savedAddresses: SavedAddress[];
   onUpdateQty: (productId: string, optionLabel: string | undefined, delta: number) => void;
   onRemoveItem: (productId: string, optionLabel?: string) => void;
-  onPlaceOrder: (order: OrderRecord) => void;
+  onPlaceOrder: (
+    order: OrderRecord,
+  ) => Promise<{ok: boolean; order?: OrderRecord; error?: string}>;
   user: UserSession | null;
 }
 
@@ -63,9 +66,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('cod');
   const [customerName, setCustomerName] = useState(user?.name ?? '');
   const [phone, setPhone] = useState('');
+  const [customerEmail, setCustomerEmail] = useState(user?.email ?? '');
   const [address, setAddress] = useState('');
   const [city, setCity] = useState('Dhaka');
   const [formError, setFormError] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [lastOrder, setLastOrder] = useState<OrderRecord | null>(null);
   const [promoInput, setPromoInput] = useState('');
   const [appliedPromo, setAppliedPromo] = useState<PromoCode | null>(null);
@@ -78,12 +83,16 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     if (user?.name && !customerName) {
       setCustomerName(user.name);
     }
-  }, [user, customerName]);
+    if (user?.email && !customerEmail) {
+      setCustomerEmail(user.email);
+    }
+  }, [user, customerName, customerEmail]);
 
   useEffect(() => {
     if (isOpen) {
       setStep(initialStep);
       setFormError('');
+      setIsSubmitting(false);
     }
   }, [isOpen, initialStep]);
 
@@ -230,19 +239,22 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     onChangeDeliveryArea(saved.deliveryArea);
   };
 
-  const handleCheckoutSubmit = (e: React.FormEvent) => {
+  const handleCheckoutSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     if (!customerName.trim() || !phone.trim() || !address.trim()) {
       setFormError('Please enter your full name, mobile number, and delivery address.');
       return;
     }
     setFormError('');
+    setIsSubmitting(true);
 
     const order: OrderRecord = {
-      id: `ST-${Date.now().toString().slice(-4)}${Math.floor(10 + Math.random() * 90)}`,
+      id: `ST-${Date.now().toString().slice(-5)}${Math.floor(100 + Math.random() * 900)}`,
       createdAt: new Date().toLocaleString(),
       customerName: customerName.trim(),
       phone: phone.trim(),
+      customerEmail: customerEmail.trim() || undefined,
       address: address.trim(),
       city: city.trim() || (deliveryArea === 'inside_dhaka' ? 'Dhaka' : 'Outside Dhaka'),
       deliveryArea,
@@ -263,12 +275,23 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       })),
     };
 
-    onPlaceOrder(order);
-    setLastOrder(order);
-    setAppliedPromo(null);
-    setPromoInput('');
-    setPromoFeedback(null);
-    setStep('confirmed');
+    try {
+      const result = await onPlaceOrder(order);
+      if (!result.ok) {
+        setFormError(
+          result.error ||
+            'Could not connect to the store server. Please check your internet connection and tap Place Order again.',
+        );
+        return;
+      }
+      setLastOrder(result.order ?? order);
+      setAppliedPromo(null);
+      setPromoInput('');
+      setPromoFeedback(null);
+      setStep('confirmed');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
 
   const resetAndClose = () => {
@@ -286,9 +309,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       onClick={resetAndClose}
     >
       <aside
-        className="w-full max-w-md bg-white h-[100dvh] shadow-2xl flex flex-col justify-between border-l border-slate-200"
+        className="relative overflow-hidden w-full max-w-md bg-white h-[100dvh] shadow-2xl flex flex-col justify-between border-l border-slate-200"
         onClick={(e) => e.stopPropagation()}
       >
+        {step === 'confirmed' && lastOrder && (
+          <OrderConfetti triggerKey={lastOrder.id} />
+        )}
         {/* Drawer Header */}
         <div className="px-4 sm:px-5 py-3 sm:py-3.5 border-b border-slate-200 flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2.5">
@@ -612,6 +638,18 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Email Address <span className="font-normal text-slate-400">(Optional — for order email receipt)</span>
+                  </label>
+                  <input
+                    type="email"
+                    value={customerEmail}
+                    onChange={(e) => setCustomerEmail(e.target.value)}
+                    placeholder="you@example.com"
+                    className="w-full px-3 py-2 text-base sm:text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-[#D90479]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Full Delivery Address *
                   </label>
                   <input
@@ -811,9 +849,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               <button
                 type="submit"
                 form="checkout-form"
-                className="w-full py-3 px-4 bg-[#D90479] hover:bg-[#B80366] text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer"
+                disabled={isSubmitting}
+                className="w-full py-3 px-4 bg-[#D90479] hover:bg-[#B80366] disabled:opacity-65 text-white text-sm font-semibold rounded-lg transition-colors cursor-pointer"
               >
-                Place Order · ৳{total.toLocaleString()}
+                {isSubmitting
+                  ? 'Confirming Order...'
+                  : `Place Order · ৳${total.toLocaleString()}`}
               </button>
             )}
           </div>

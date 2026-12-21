@@ -12,6 +12,7 @@ import {HERO_IMAGES} from '../data/catalog';
 import {CategoryId, Product} from '../types/store';
 
 interface HeroSectionProps {
+  shopName?: string;
   products?: Product[];
   onSelectCategory: (cat: CategoryId) => void;
   onOpenProductById: (id: string) => void;
@@ -69,6 +70,7 @@ const TRUST_PILLARS = [
 ];
 
 export const HeroSection: React.FC<HeroSectionProps> = ({
+  shopName = 'startup',
   products,
   onSelectCategory,
   onOpenProductById,
@@ -100,6 +102,9 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
 
   return (
     <section className="max-w-[1280px] mx-auto px-3 sm:px-6 pt-3.5 sm:pt-5 pb-5 sm:pb-6 space-y-3">
+      <h1 className="sr-only">
+        {shopName} — Online Shopping for Fashion, Beauty, Electronics, Groceries &amp; Daily Essentials
+      </h1>
       {/* Full-Width Top Campaign Carousel (native 2.86:1 banner ratio) */}
       <div className="relative rounded-xl overflow-hidden aspect-[2.86/1] bg-slate-100 border border-slate-200/80 group">
         <button
@@ -111,6 +116,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({
           <img
             src={current.imageSrc}
             alt={current.title}
+            fetchPriority="high"
             referrerPolicy="no-referrer"
             className="w-full h-full object-cover select-none"
           />

@@ -52,7 +52,7 @@ async function dispatchRawSms(toRaw: string, message: string, refId: string): Pr
   const webhookAuth = process.env['SMS_WEBHOOK_AUTH']?.trim();
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 5000);
+  const timeout = setTimeout(() => controller.abort(), 2500);
 
   try {
     // 1. BulkSMSBD (Bangladesh)

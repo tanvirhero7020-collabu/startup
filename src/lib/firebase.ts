@@ -34,10 +34,12 @@ export async function authFetch(input: string, init: RequestInit = {}): Promise<
 
 export async function optionalAuthFetch(input: string, init: RequestInit = {}): Promise<Response> {
   try {
-    await Promise.race([
-      auth.authStateReady(),
-      new Promise((resolve) => setTimeout(resolve, 400)),
-    ]);
+    if (!auth.currentUser) {
+      await Promise.race([
+        auth.authStateReady(),
+        new Promise((resolve) => setTimeout(resolve, 150)),
+      ]);
+    }
   } catch {
     // Proceed as guest
   }
@@ -48,7 +50,7 @@ export async function optionalAuthFetch(input: string, init: RequestInit = {}): 
     try {
       const token = await Promise.race([
         user.getIdToken(),
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), 500)),
+        new Promise<null>((resolve) => setTimeout(() => resolve(null), 250)),
       ]);
       if (token) {
         headers.set('Authorization', `Bearer ${token}`);
@@ -60,5 +62,5 @@ export async function optionalAuthFetch(input: string, init: RequestInit = {}): 
   if (typeof init.body === 'string' && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
   }
-  return fetch(input, {...init, headers});
+  return fetch(input, {cache: 'no-store', credentials: 'same-origin', ...init, headers});
 }

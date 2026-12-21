@@ -80,6 +80,48 @@ export const CATEGORIES: CategoryInfo[] = [
     imageSrc: '/src/assets/images/cat_homeliving_cabinet_1797010360411.jpg',
     itemCount: 1,
   },
+  {
+    id: 'kitchen-items',
+    label: 'Kitchen Items',
+    visualVariant: 'kitchen-board',
+    itemCount: 0,
+  },
+  {
+    id: 'mens-fashion',
+    label: "Men's Fashion",
+    visualVariant: 'leather-belt',
+    itemCount: 0,
+  },
+  {
+    id: 'mother-baby',
+    label: 'Mother Baby',
+    visualVariant: 'baby-bottle',
+    itemCount: 0,
+  },
+  {
+    id: 'sports-item',
+    label: 'Sports Item',
+    visualVariant: 'soccer-ball',
+    itemCount: 0,
+  },
+  {
+    id: 'toys-products',
+    label: 'Toys Products',
+    visualVariant: 'plush-toy',
+    itemCount: 0,
+  },
+  {
+    id: 'watches',
+    label: 'Watches',
+    visualVariant: 'pocket-watch',
+    itemCount: 0,
+  },
+  {
+    id: 'womens-fashion',
+    label: "Women's Fashion",
+    visualVariant: 'womens-outfit',
+    itemCount: 0,
+  },
 ];
 
 export const INITIAL_PRODUCTS: Product[] = [

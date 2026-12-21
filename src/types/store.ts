@@ -6,7 +6,14 @@ export type CategoryId =
   | 'fitness'
   | 'groceries'
   | 'health-care'
-  | 'home-living';
+  | 'home-living'
+  | 'kitchen-items'
+  | 'mens-fashion'
+  | 'mother-baby'
+  | 'sports-item'
+  | 'toys-products'
+  | 'watches'
+  | 'womens-fashion';
 
 export type VisualVariant =
   | 'badminton'
@@ -20,7 +27,14 @@ export type VisualVariant =
   | 'wall-connector'
   | 'cream-jar'
   | 'linen-shirt'
-  | 'almonds';
+  | 'almonds'
+  | 'kitchen-board'
+  | 'leather-belt'
+  | 'baby-bottle'
+  | 'soccer-ball'
+  | 'plush-toy'
+  | 'pocket-watch'
+  | 'womens-outfit';
 
 export interface ProductOption {
   label: string;
@@ -98,6 +112,7 @@ export interface OrderRecord {
   createdAt: string;
   customerName: string;
   phone: string;
+  customerEmail?: string;
   address: string;
   city: string;
   deliveryArea: DeliveryArea;

@@ -627,21 +627,34 @@ export async function createOrderInDb(order: OrderRecord, userUid?: string): Pro
       itemsJson: safeItems,
     };
 
+    let finalId = safeId;
     const existingSameId = await db.select().from(orders).where(eq(orders.id, safeId)).limit(1);
     if (existingSameId[0]) {
-      return toOrder(existingSameId[0]);
+      if (
+        existingSameId[0].phone === values.phone &&
+        existingSameId[0].total === values.total
+      ) {
+        return toOrder(existingSameId[0]);
+      }
+      finalId = `ST-${Date.now().toString().slice(-5)}${Math.floor(100 + Math.random() * 900)}`;
     }
 
     const [inserted] = await db
       .insert(orders)
-      .values(values)
+      .values({...values, id: finalId})
       .onConflictDoNothing()
       .returning();
 
     if (!inserted) {
-      const retry = await db.select().from(orders).where(eq(orders.id, safeId)).limit(1);
-      if (retry[0]) return toOrder(retry[0]);
-      const fallbackId = `${safeId}-${Math.floor(10 + Math.random() * 90)}`;
+      const retry = await db.select().from(orders).where(eq(orders.id, finalId)).limit(1);
+      if (
+        retry[0] &&
+        retry[0].phone === values.phone &&
+        retry[0].total === values.total
+      ) {
+        return toOrder(retry[0]);
+      }
+      const fallbackId = `${finalId}-${Math.floor(10 + Math.random() * 90)}`;
       const [retried] = await db
         .insert(orders)
         .values({...values, id: fallbackId})
@@ -650,25 +663,36 @@ export async function createOrderInDb(order: OrderRecord, userUid?: string): Pro
     }
 
     for (const item of safeItems) {
-      const existing = await db.select().from(products).where(eq(products.id, item.productId));
-      if (existing[0]) {
-        const nextStock = Math.max(0, existing[0].stockCount - item.quantity);
-        await db
-          .update(products)
-          .set({
-            stockCount: nextStock,
-            stockStatus:
-              nextStock > 10 ? 'In Stock' : nextStock > 0 ? 'Low Stock' : 'Out of Stock',
-          })
-          .where(eq(products.id, item.productId));
+      if (!item || typeof item.productId !== 'string' || !item.productId.trim()) continue;
+      const qty = Math.max(0, Math.round(Number(item.quantity) || 0));
+      if (qty <= 0) continue;
+      try {
+        const existing = await db.select().from(products).where(eq(products.id, item.productId));
+        if (existing[0]) {
+          const nextStock = Math.max(0, existing[0].stockCount - qty);
+          await db
+            .update(products)
+            .set({
+              stockCount: nextStock,
+              stockStatus:
+                nextStock > 10 ? 'In Stock' : nextStock > 0 ? 'Low Stock' : 'Out of Stock',
+            })
+            .where(eq(products.id, item.productId));
+        }
+      } catch (stockErr) {
+        console.warn('Order saved, but stock update skipped for', item.productId, stockErr);
       }
     }
 
-    if (order.promoCode) {
-      await db
-        .update(promoCodes)
-        .set({usedCount: sql`${promoCodes.usedCount} + 1`})
-        .where(sql`UPPER(${promoCodes.code}) = UPPER(${order.promoCode})`);
+    if (values.promoCode) {
+      try {
+        await db
+          .update(promoCodes)
+          .set({usedCount: sql`${promoCodes.usedCount} + 1`})
+          .where(sql`UPPER(${promoCodes.code}) = UPPER(${values.promoCode})`);
+      } catch (promoErr) {
+        console.warn('Order saved, but promo count update skipped for', values.promoCode, promoErr);
+      }
     }
 
     return toOrder(inserted);

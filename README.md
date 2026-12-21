@@ -44,6 +44,14 @@ To deliver real SMS confirmations when orders are placed (and on delivery status
 - **Custom Webhook:** `SMS_WEBHOOK_URL` (optional `SMS_WEBHOOK_AUTH`)
 - **Optional Admin Alert Phone:** `ADMIN_NOTIFY_PHONE` (receives an SMS alert whenever a new order arrives)
 
+### Order Email Notifications
+To receive an email every time an order is placed (and send optional order confirmation emails to customers), configure **one** email provider in your hosting environment / Secrets (see `.env.example`):
+- **Admin Notification Email:** `ADMIN_NOTIFY_EMAIL` (where new order alerts are delivered; defaults to `SMTP_USER` if using SMTP)
+- **Gmail / Custom SMTP:** `SMTP_USER`, `SMTP_PASS` (for Gmail, generate an App Password in Google Account Security), optional `SMTP_HOST` (default `smtp.gmail.com`), `SMTP_PORT` (default `465`), `EMAIL_FROM`
+- **Resend:** `RESEND_API_KEY`, `EMAIL_FROM`
+- **Brevo:** `BREVO_API_KEY`, `EMAIL_FROM`
+- **Custom Webhook:** `EMAIL_WEBHOOK_URL` (optional `EMAIL_WEBHOOK_AUTH`)
+
 ## Health Check
 
 - `GET /api/health` checks server and PostgreSQL connectivity.

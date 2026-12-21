@@ -206,6 +206,151 @@ function StudioIllustration({variant, compact}: {variant: VisualVariant; compact
         </svg>
       );
 
+    case 'kitchen-board':
+      return (
+        <svg viewBox="0 0 180 180" className={`w-full h-full ${pad}`} aria-hidden="true">
+          <ellipse cx="90" cy="150" rx="48" ry="7" fill="#E2E8F0" />
+          {/* Wooden cutting board */}
+          <path d="M54 32 C46 32 42 38 44 46 L52 60 C44 68 42 84 44 128 C45 140 54 146 84 146 C114 146 122 140 122 126 L122 72 C122 60 112 52 94 52 L68 52 L60 36 C58 33 56 32 54 32 Z" fill="#D8A46F" stroke="#B67E47" strokeWidth="2" />
+          <circle cx="53" cy="41" r="3.5" fill="#FFFFFF" />
+          {/* Folded polka-dot kitchen cloth */}
+          <rect x="64" y="64" width="66" height="72" rx="10" fill="#CBD5E1" stroke="#94A3B8" strokeWidth="1.5" />
+          <circle cx="80" cy="82" r="3" fill="#FFFFFF" />
+          <circle cx="102" cy="82" r="3" fill="#FFFFFF" />
+          <circle cx="118" cy="96" r="3" fill="#FFFFFF" />
+          <circle cx="76" cy="108" r="3" fill="#FFFFFF" />
+          <circle cx="96" cy="116" r="3" fill="#FFFFFF" />
+          <circle cx="116" cy="124" r="3" fill="#FFFFFF" />
+          {/* Wooden spoon & spatula */}
+          <rect x="94" y="52" width="8" height="90" rx="4" transform="rotate(-12 98 97)" fill="#EAB880" stroke="#C68D53" strokeWidth="1.2" />
+          <ellipse cx="90" cy="46" rx="10" ry="15" transform="rotate(-12 90 46)" fill="#EAB880" stroke="#C68D53" strokeWidth="1.2" />
+          <rect x="118" y="56" width="8" height="86" rx="4" transform="rotate(14 122 99)" fill="#F3C794" stroke="#C68D53" strokeWidth="1.2" />
+          <path d="M116 32 L134 32 L131 62 L119 62 Z" transform="rotate(14 125 47)" fill="#F3C794" stroke="#C68D53" strokeWidth="1.2" />
+        </svg>
+      );
+
+    case 'leather-belt':
+      return (
+        <svg viewBox="0 0 180 180" className={`w-full h-full ${pad}`} aria-hidden="true">
+          <ellipse cx="90" cy="144" rx="54" ry="8" fill="#E2E8F0" />
+          {/* Outer coiled brown leather strap */}
+          <ellipse cx="88" cy="92" rx="52" ry="38" fill="#7C3F23" stroke="#532713" strokeWidth="2" />
+          <ellipse cx="88" cy="86" rx="42" ry="28" fill="#9A5330" stroke="#532713" strokeWidth="1.5" />
+          <ellipse cx="88" cy="86" rx="28" ry="18" fill="#FFFFFF" stroke="#6B341B" strokeWidth="2" />
+          {/* Belt front flap & holes */}
+          <path d="M40 94 C44 124 78 134 128 122 L132 104 C92 116 54 108 44 82 Z" fill="#8B4829" stroke="#532713" strokeWidth="1.5" />
+          <circle cx="62" cy="110" r="2" fill="#3B1A0C" />
+          <circle cx="74" cy="114" r="2" fill="#3B1A0C" />
+          <circle cx="86" cy="116" r="2" fill="#3B1A0C" />
+          {/* Brushed metal buckle */}
+          <rect x="114" y="88" width="32" height="32" rx="5" fill="none" stroke="#334155" strokeWidth="6" />
+          <line x1="128" y1="104" x2="146" y2="104" stroke="#475569" strokeWidth="3.5" strokeLinecap="round" />
+        </svg>
+      );
+
+    case 'baby-bottle':
+      return (
+        <svg viewBox="0 0 180 180" className={`w-full h-full ${pad}`} aria-hidden="true">
+          <ellipse cx="90" cy="154" rx="34" ry="6" fill="#E2E8F0" />
+          {/* Silicone nipple */}
+          <path d="M81 36 C81 24 99 24 99 36 L104 54 L76 54 Z" fill="#FBBF24" stroke="#D97706" strokeWidth="1.2" />
+          {/* Sky-blue collar ring */}
+          <rect x="66" y="52" width="48" height="14" rx="6" fill="#60A5FA" stroke="#2563EB" strokeWidth="1.5" />
+          {/* Clear bottle body */}
+          <rect x="64" y="66" width="52" height="84" rx="12" fill="#F8FAFC" stroke="#CBD5E1" strokeWidth="2.5" />
+          {/* Milk inside */}
+          <rect x="67" y="92" width="46" height="55" rx="9" fill="#E2E8F0" opacity="0.7" />
+          {/* Measurement ticks */}
+          <line x1="84" y1="80" x2="96" y2="80" stroke="#64748B" strokeWidth="1.5" />
+          <line x1="84" y1="92" x2="98" y2="92" stroke="#64748B" strokeWidth="1.5" />
+          <line x1="84" y1="104" x2="96" y2="104" stroke="#64748B" strokeWidth="1.5" />
+          <line x1="84" y1="116" x2="98" y2="116" stroke="#64748B" strokeWidth="1.5" />
+          <line x1="84" y1="128" x2="96" y2="128" stroke="#64748B" strokeWidth="1.5" />
+        </svg>
+      );
+
+    case 'soccer-ball':
+      return (
+        <svg viewBox="0 0 180 180" className={`w-full h-full ${pad}`} aria-hidden="true">
+          <ellipse cx="90" cy="148" rx="46" ry="7" fill="#E2E8F0" />
+          <circle cx="90" cy="88" r="54" fill="#FFFFFF" stroke="#CBD5E1" strokeWidth="2.5" />
+          {/* Center pentagon */}
+          <polygon points="90,64 112,80 104,106 76,106 68,80" fill="#1E293B" />
+          {/* Outer pentagon accents */}
+          <polygon points="90,34 106,42 100,52 80,52 74,42" fill="#1E293B" />
+          <polygon points="44,72 56,68 58,86 44,92 38,82" fill="#1E293B" />
+          <polygon points="136,72 142,82 136,92 122,86 124,68" fill="#1E293B" />
+          <polygon points="62,124 76,120 82,134 66,138 56,132" fill="#1E293B" />
+          <polygon points="118,124 124,132 114,138 98,134 104,120" fill="#1E293B" />
+          {/* Seams */}
+          <line x1="90" y1="64" x2="90" y2="52" stroke="#475569" strokeWidth="1.8" />
+          <line x1="68" y1="80" x2="58" y2="82" stroke="#475569" strokeWidth="1.8" />
+          <line x1="112" y1="80" x2="122" y2="82" stroke="#475569" strokeWidth="1.8" />
+          <line x1="76" y1="106" x2="72" y2="122" stroke="#475569" strokeWidth="1.8" />
+          <line x1="104" y1="106" x2="108" y2="122" stroke="#475569" strokeWidth="1.8" />
+        </svg>
+      );
+
+    case 'plush-toy':
+      return (
+        <svg viewBox="0 0 180 180" className={`w-full h-full ${pad}`} aria-hidden="true">
+          <ellipse cx="90" cy="148" rx="46" ry="7" fill="#E2E8F0" />
+          {/* Ears */}
+          <ellipse cx="54" cy="64" rx="18" ry="10" transform="rotate(-25 54 64)" fill="#D6C3A5" stroke="#B69F7D" strokeWidth="1.5" />
+          <ellipse cx="126" cy="64" rx="18" ry="10" transform="rotate(25 126 64)" fill="#D6C3A5" stroke="#B69F7D" strokeWidth="1.5" />
+          {/* Plush body */}
+          <ellipse cx="90" cy="116" rx="34" ry="30" fill="#EFE4D2" stroke="#D6C3A5" strokeWidth="2" />
+          {/* Arms & Feet */}
+          <ellipse cx="56" cy="108" rx="11" ry="16" transform="rotate(22 56 108)" fill="#E7D7BE" stroke="#C5B090" strokeWidth="1.5" />
+          <ellipse cx="124" cy="108" rx="11" ry="16" transform="rotate(-22 124 108)" fill="#E7D7BE" stroke="#C5B090" strokeWidth="1.5" />
+          <ellipse cx="64" cy="138" rx="13" ry="10" fill="#D6C3A5" />
+          <ellipse cx="116" cy="138" rx="13" ry="10" fill="#D6C3A5" />
+          {/* Head */}
+          <circle cx="90" cy="66" r="28" fill="#F5EBDC" stroke="#D6C3A5" strokeWidth="2" />
+          <circle cx="80" cy="62" r="3" fill="#1E293B" />
+          <circle cx="100" cy="62" r="3" fill="#1E293B" />
+          <path d="M84 74 Q90 80 96 74" fill="none" stroke="#78350F" strokeWidth="2" strokeLinecap="round" />
+        </svg>
+      );
+
+    case 'pocket-watch':
+      return (
+        <svg viewBox="0 0 180 180" className={`w-full h-full ${pad}`} aria-hidden="true">
+          <ellipse cx="90" cy="148" rx="48" ry="7" fill="#E2E8F0" />
+          {/* Open gold cover */}
+          <circle cx="66" cy="102" r="34" fill="#D97706" stroke="#92400E" strokeWidth="2.5" />
+          <circle cx="66" cy="102" r="28" fill="#F59E0B" opacity="0.55" />
+          {/* Top crown & bow */}
+          <circle cx="106" cy="40" r="10" fill="none" stroke="#B45309" strokeWidth="4" />
+          <rect x="100" y="50" width="12" height="10" rx="2" fill="#D97706" />
+          {/* Main gold watch case */}
+          <circle cx="106" cy="100" r="40" fill="#F59E0B" stroke="#92400E" strokeWidth="3" />
+          <circle cx="106" cy="100" r="32" fill="#FFFBEB" stroke="#B45309" strokeWidth="1.5" />
+          {/* Watch hands */}
+          <line x1="106" y1="100" x2="106" y2="78" stroke="#1E293B" strokeWidth="3" strokeLinecap="round" />
+          <line x1="106" y1="100" x2="122" y2="106" stroke="#1E293B" strokeWidth="2.5" strokeLinecap="round" />
+          <circle cx="106" cy="100" r="3.5" fill="#92400E" />
+        </svg>
+      );
+
+    case 'womens-outfit':
+      return (
+        <svg viewBox="0 0 180 180" className={`w-full h-full ${pad}`} aria-hidden="true">
+          <ellipse cx="90" cy="150" rx="52" ry="7" fill="#E2E8F0" />
+          {/* Knit sweater */}
+          <path d="M40 46 L52 38 L78 38 L90 46 L86 78 L44 78 Z" fill="#9A421D" />
+          <rect x="52" y="42" width="26" height="34" rx="3" fill="#B4532A" />
+          {/* Pleated blush midi skirt */}
+          <path d="M98 38 L128 38 L142 138 L90 138 Z" fill="#E9B8AC" stroke="#D19485" strokeWidth="1.5" />
+          <line x1="106" y1="40" x2="102" y2="136" stroke="#D19485" strokeWidth="1.2" />
+          <line x1="114" y1="40" x2="114" y2="136" stroke="#D19485" strokeWidth="1.2" />
+          <line x1="122" y1="40" x2="128" y2="136" stroke="#D19485" strokeWidth="1.2" />
+          {/* Loafers */}
+          <ellipse cx="56" cy="126" rx="10" ry="18" fill="#8C5A3C" />
+          <ellipse cx="78" cy="126" rx="10" ry="18" fill="#8C5A3C" />
+        </svg>
+      );
+
     default:
       return (
         <div className="w-full h-full flex items-center justify-center bg-slate-100 text-slate-400">

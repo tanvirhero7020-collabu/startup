@@ -86,6 +86,8 @@ interface AdminDashboardProps {
   onTestPixel: (pixelId: string) => void;
   onRefreshOrders?: () => void;
   isRefreshingOrders?: boolean;
+  syncError?: string | null;
+  lastSyncedAt?: string | null;
 }
 
 const ADMIN_NAV: {
@@ -127,6 +129,8 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
   onTestPixel,
   onRefreshOrders,
   isRefreshingOrders = false,
+  syncError = null,
+  lastSyncedAt = null,
 }) => {
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [productSearch, setProductSearch] = useState('');
@@ -742,14 +746,26 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
 
               {/* Recent Orders Snapshot */}
               <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-                <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
-                  <h2 className="text-base font-bold text-slate-900">Recent Customer Orders</h2>
+                <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    <h2 className="text-base font-bold text-slate-900">Recent Customer Orders</h2>
+                    {lastSyncedAt && !syncError && (
+                      <span className="text-[11px] font-medium text-emerald-700">
+                        Live · {lastSyncedAt}
+                      </span>
+                    )}
+                    {syncError && (
+                      <span className="text-[11px] font-medium text-rose-600">
+                        Sync paused
+                      </span>
+                    )}
+                  </div>
                   <button
                     type="button"
                     onClick={() => setActiveTab('orders')}
                     className="text-xs font-semibold text-[#D90479] hover:underline cursor-pointer"
                   >
-                    View All Orders
+                    View All Orders ({orders.length})
                   </button>
                 </div>
                 <div className="overflow-x-auto">
@@ -853,6 +869,13 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                         <option value="loafers">Suede Loafers</option>
                         <option value="supplement">Nutrition Supplement Tub</option>
                         <option value="cabinet">Walnut Cabinet</option>
+                        <option value="kitchen-board">Bamboo Cutting Board</option>
+                        <option value="leather-belt">Men's Leather Belt</option>
+                        <option value="baby-bottle">Baby Feeding Bottle</option>
+                        <option value="soccer-ball">Match Soccer Ball</option>
+                        <option value="plush-toy">Teddy Bear Plush Toy</option>
+                        <option value="pocket-watch">Classic Pocket Watch</option>
+                        <option value="womens-outfit">Women's Fashion Set</option>
                       </select>
                     </div>
                   </div>
@@ -1245,7 +1268,7 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
           {activeTab === 'orders' && (
             <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
               <div className="p-4 sm:p-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
+                <div className="flex items-center gap-2.5 flex-wrap">
                   <h2 className="text-base font-bold text-slate-900">
                     Order Fulfillment Queue
                   </h2>
@@ -1259,6 +1282,11 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                       <RefreshCw className={`w-3 h-3 ${isRefreshingOrders ? 'animate-spin' : ''}`} />
                       <span>{isRefreshingOrders ? 'Syncing...' : 'Refresh'}</span>
                     </button>
+                  )}
+                  {lastSyncedAt && !syncError && (
+                    <span className="text-[11px] text-emerald-700 font-medium">
+                      Synced {lastSyncedAt}
+                    </span>
                   )}
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -1280,6 +1308,12 @@ export const AdminDashboard: React.FC<AdminDashboardProps> = ({
                   ))}
                 </div>
               </div>
+
+              {syncError && (
+                <div className="mx-4 sm:mx-5 mt-4 p-3 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+                  {syncError}
+                </div>
+              )}
 
               {filteredOrders.length === 0 ? (
                 <div className="p-10 text-center text-sm text-slate-500">

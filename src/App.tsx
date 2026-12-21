@@ -10,6 +10,7 @@ import {Footer} from './components/Footer';
 import {ActiveView, Header} from './components/Header';
 import {HeroSection} from './components/HeroSection';
 import {ProductModal} from './components/ProductModal';
+import {SeoHead} from './components/SeoHead';
 import {
   SmsNotificationData,
   SmsNotificationToast,
@@ -278,6 +279,8 @@ function StoreApp() {
   const [smsNotification, setSmsNotification] = useState<SmsNotificationData | null>(null);
   const [pixelLogs, setPixelLogs] = useState<PixelEventLog[]>([]);
   const [isRefreshingOrders, setIsRefreshingOrders] = useState(false);
+  const [adminSyncError, setAdminSyncError] = useState<string | null>(null);
+  const [adminLastSyncedAt, setAdminLastSyncedAt] = useState<string | null>(null);
 
   const visitorIdRef = useRef<string>(
     `VIS-${Math.floor(1000 + Math.random() * 9000)}`,
@@ -311,10 +314,10 @@ function StoreApp() {
     } catch {}
   }, [products]);
 
-  // Hydrate storefront products, promo codes, reviews, and settings from PostgreSQL
+  // Hydrate storefront products, reviews, and settings from PostgreSQL
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/storefront')
+    fetch('/api/storefront', {cache: 'no-store'})
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (cancelled || !data) return;
@@ -406,13 +409,6 @@ function StoreApp() {
     }, 250);
     return () => clearTimeout(timer);
   }, [cart, wishlistIds, user]);
-
-  // Sync browser tab title with customizable Shop Name and active shared product
-  useEffect(() => {
-    document.title = activeProduct
-      ? `${activeProduct.name} — ${settings.shopName}`
-      : `${settings.shopName} — Modern Online Store`;
-  }, [settings.shopName, activeProduct]);
 
   // Initialize Meta Facebook Pixel when configured
   const recordPixelEvent = (
@@ -630,7 +626,7 @@ function StoreApp() {
     if (typeof init.body === 'string' && !headers.has('Content-Type')) {
       headers.set('Content-Type', 'application/json');
     }
-    return fetch(url, {...init, headers});
+    return fetch(url, {cache: 'no-store', credentials: 'same-origin', ...init, headers});
   };
 
   const refreshAdminOrders = async () => {
@@ -639,25 +635,42 @@ function StoreApp() {
     try {
       const [ordersRes, storefrontRes] = await Promise.all([
         adminFetch('/api/admin/orders'),
-        fetch('/api/storefront'),
+        fetch('/api/storefront', {cache: 'no-store', credentials: 'same-origin'}),
       ]);
-      if (ordersRes.ok) {
-        const data = (await ordersRes.json()) as {
-          orders?: OrderRecord[];
-          promoCodes?: PromoCode[];
-          liveVisitors?: LiveVisitorSession[];
-        };
-        if (Array.isArray(data.orders)) {
-          setOrders(normalizeOrders(data.orders));
-        }
-        if (Array.isArray(data.promoCodes)) {
-          setPromoCodes(normalizePromoCodes(data.promoCodes));
-        }
-        if (Array.isArray(data.liveVisitors) && data.liveVisitors.length > 0) {
-          setLiveVisitors(data.liveVisitors);
-        }
+      if (ordersRes.status === 401) {
+        adminSecretRef.current = '';
+        try {
+          sessionStorage.removeItem('startup_admin_session_pw');
+        } catch {}
+        setAdminUnlocked(false);
+        setActiveView('storefront');
+        setAdminSyncError(null);
+        return;
       }
-      if (storefrontRes.ok) {
+      const ordersContentType = ordersRes.headers.get('content-type') || '';
+      if (!ordersRes.ok || !ordersContentType.includes('application/json')) {
+        setAdminSyncError('Server sync unavailable right now. Tap Sync to retry.');
+        return;
+      }
+      const data = (await ordersRes.json()) as {
+        orders?: OrderRecord[];
+        promoCodes?: PromoCode[];
+        liveVisitors?: LiveVisitorSession[];
+      };
+      if (Array.isArray(data.orders)) {
+        setOrders(normalizeOrders(data.orders));
+      }
+      if (Array.isArray(data.promoCodes)) {
+        setPromoCodes(normalizePromoCodes(data.promoCodes));
+      }
+      if (Array.isArray(data.liveVisitors) && data.liveVisitors.length > 0) {
+        setLiveVisitors(data.liveVisitors);
+      }
+      setAdminSyncError(null);
+      setAdminLastSyncedAt(new Date().toLocaleTimeString());
+
+      const sfContentType = storefrontRes.headers.get('content-type') || '';
+      if (storefrontRes.ok && sfContentType.includes('application/json')) {
         const sf = (await storefrontRes.json()) as {
           products?: Product[];
           reviews?: ProductReview[];
@@ -666,11 +679,21 @@ function StoreApp() {
         if (Array.isArray(sf.reviews)) setReviews(sf.reviews);
       }
     } catch {
-      // Retain existing list if offline momentarily
+      setAdminSyncError('Could not reach server to sync orders. Check your internet connection.');
     } finally {
       setIsRefreshingOrders(false);
     }
   };
+
+  // Restore admin session cleanly within same browser tab if mobile reloads
+  useEffect(() => {
+    try {
+      const savedPw = sessionStorage.getItem('startup_admin_session_pw');
+      if (savedPw && !adminSecretRef.current) {
+        void handleUnlockAdmin(savedPw, true);
+      }
+    } catch {}
+  }, []);
 
   // Keep Admin Dashboard orders and live visitors synced across devices
   useEffect(() => {
@@ -682,11 +705,18 @@ function StoreApp() {
         refreshAdminOrders();
       }
     };
+    const handleReconnect = () => {
+      refreshAdminOrders();
+    };
     window.addEventListener('focus', handleVisibilityOrFocus);
+    window.addEventListener('online', handleReconnect);
+    window.addEventListener('pageshow', handleReconnect);
     document.addEventListener('visibilitychange', handleVisibilityOrFocus);
     return () => {
       clearInterval(timer);
       window.removeEventListener('focus', handleVisibilityOrFocus);
+      window.removeEventListener('online', handleReconnect);
+      window.removeEventListener('pageshow', handleReconnect);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
     };
   }, [activeView, adminUnlocked]);
@@ -701,14 +731,27 @@ function StoreApp() {
     }
   };
 
-  const handleUnlockAdmin = async (passwordAttempt: string): Promise<boolean> => {
+  const handleUnlockAdmin = async (
+    passwordAttempt: string,
+    silentRestore = false,
+  ): Promise<boolean> => {
     try {
       const res = await fetch('/api/admin/login', {
         method: 'POST',
+        cache: 'no-store',
+        credentials: 'same-origin',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify({password: passwordAttempt}),
       });
-      if (!res.ok) return false;
+      const contentType = res.headers.get('content-type') || '';
+      if (!res.ok || !contentType.includes('application/json')) {
+        if (silentRestore) {
+          try {
+            sessionStorage.removeItem('startup_admin_session_pw');
+          } catch {}
+        }
+        return false;
+      }
       const data = (await res.json()) as {
         ok: boolean;
         orders?: OrderRecord[];
@@ -716,6 +759,9 @@ function StoreApp() {
         liveVisitors?: LiveVisitorSession[];
       };
       adminSecretRef.current = passwordAttempt;
+      try {
+        sessionStorage.setItem('startup_admin_session_pw', passwordAttempt);
+      } catch {}
       if (Array.isArray(data.orders)) {
         setOrders(normalizeOrders(data.orders));
       }
@@ -726,8 +772,10 @@ function StoreApp() {
         setLiveVisitors(data.liveVisitors);
       }
       setAdminUnlocked(true);
-      setActiveView('admin-panel');
-      window.scrollTo({top: 0, behavior: 'smooth'});
+      if (!silentRestore) {
+        setActiveView('admin-panel');
+        window.scrollTo({top: 0, behavior: 'smooth'});
+      }
       return true;
     } catch {
       return false;
@@ -736,6 +784,9 @@ function StoreApp() {
 
   const handleLockAndExit = () => {
     adminSecretRef.current = '';
+    try {
+      sessionStorage.removeItem('startup_admin_session_pw');
+    } catch {}
     setAdminUnlocked(false);
     setActiveView('storefront');
     window.scrollTo({top: 0, behavior: 'smooth'});
@@ -826,88 +877,120 @@ function StoreApp() {
     );
   };
 
-  const handlePlaceOrder = (order: OrderRecord) => {
-    setOrders((prev) => [order, ...prev]);
-    setProducts((prev) =>
-      prev.map((p) => {
-        const bought = order.items.find((i) => i.productId === p.id);
-        if (!bought) return p;
-        const nextStock = Math.max(0, p.stockCount - bought.quantity);
-        return {
-          ...p,
-          stockCount: nextStock,
-          stockStatus: nextStock > 10 ? 'In Stock' : nextStock > 0 ? 'Low Stock' : 'Out of Stock',
-        };
-      }),
-    );
-    if (order.promoCode) {
-      setPromoCodes((prev) =>
-        prev.map((c) =>
-          c.code.toUpperCase() === order.promoCode?.toUpperCase()
-            ? {...c, usedCount: c.usedCount + 1}
-            : c,
-        ),
-      );
-    }
-    setCart([]);
-    recordPixelEvent('Purchase', `Order ${order.id} · ৳${order.total}`, {
-      value: order.total,
-      currency: 'BDT',
-    });
-    const submitOrderToServer = async (attempt = 0): Promise<void> => {
+  const submitOrderRequest = async (order: OrderRecord): Promise<{
+    order: OrderRecord;
+    deliveredLive: boolean;
+  }> => {
+    let lastError: Error | null = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 12000);
       try {
         const res = await optionalAuthFetch('/api/orders', {
           method: 'POST',
           body: JSON.stringify(order),
-          keepalive: true,
+          signal: controller.signal,
         });
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = (await res.json().catch(() => ({}))) as {
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        const contentType = res.headers.get('content-type') || '';
+        if (!contentType.includes('application/json')) {
+          throw new Error('NON_JSON_RESPONSE');
+        }
+        const data = (await res.json()) as {
           order?: OrderRecord;
           smsStatus?: {sent?: boolean; mode?: 'live' | 'preview'};
         };
-        const saved = data.order ? normalizeOrders([data.order])[0] : undefined;
-        if (saved) {
-          setOrders((prev) => [saved, ...prev.filter((o) => o.id !== order.id && o.id !== saved.id)]);
+        if (!data?.order || typeof data.order.id !== 'string' || !data.order.id.trim()) {
+          throw new Error('INVALID_ORDER_RESPONSE');
         }
-        const finalOrder = saved ?? order;
-        const deliveredLive = Boolean(data.smsStatus?.sent);
-        setSmsNotification((prev) =>
-          prev && (prev.order.id === order.id || prev.order.id === finalOrder.id)
-            ? {...prev, order: finalOrder, deliveredLive}
-            : {
-                id: `sms-${finalOrder.id}-${Date.now()}`,
-                order: finalOrder,
-                shopName: settings.shopName,
-                supportPhone: settings.supportPhone,
-                deliveredLive,
-              },
-        );
-      } catch {
-        if (attempt < 2) {
-          setTimeout(() => {
-            submitOrderToServer(attempt + 1);
-          }, 1200);
+        const saved = normalizeOrders([data.order])[0];
+        if (!saved) {
+          throw new Error('INVALID_ORDER_RESPONSE');
         }
+        return {
+          order: saved,
+          deliveredLive: Boolean(data.smsStatus?.sent),
+        };
+      } catch (err) {
+        lastError = err instanceof Error ? err : new Error('Order request failed');
+        if (lastError.message === 'NON_JSON_RESPONSE') {
+          break;
+        }
+        if (attempt === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 600));
+        }
+      } finally {
+        clearTimeout(timeoutId);
       }
-    };
-    submitOrderToServer();
-
-    if (smsDelayTimerRef.current) {
-      clearTimeout(smsDelayTimerRef.current);
     }
-    smsDelayTimerRef.current = setTimeout(() => {
-      setSmsNotification((prev) =>
-        prev && prev.order.id === order.id
-          ? prev
-          : {
-              id: `sms-${order.id}-${Date.now()}`,
-              order,
-              shopName: settings.shopName,
-              supportPhone: settings.supportPhone,
-            },
+    throw lastError ?? new Error('Order request failed');
+  };
+
+  const handlePlaceOrder = async (
+    order: OrderRecord,
+  ): Promise<{ok: boolean; order?: OrderRecord; error?: string}> => {
+    try {
+      const {order: finalOrder, deliveredLive} = await submitOrderRequest(order);
+
+      setOrders((prev) => [finalOrder, ...prev.filter((o) => o.id !== finalOrder.id && o.id !== order.id)]);
+      setProducts((prev) =>
+        prev.map((p) => {
+          const bought = finalOrder.items.find((i) => i.productId === p.id);
+          if (!bought) return p;
+          const nextStock = Math.max(0, p.stockCount - bought.quantity);
+          return {
+            ...p,
+            stockCount: nextStock,
+            stockStatus: nextStock > 10 ? 'In Stock' : nextStock > 0 ? 'Low Stock' : 'Out of Stock',
+          };
+        }),
       );
-    }, 500);
+      if (finalOrder.promoCode) {
+        setPromoCodes((prev) =>
+          prev.map((c) =>
+            c.code.toUpperCase() === finalOrder.promoCode?.toUpperCase()
+              ? {...c, usedCount: c.usedCount + 1}
+              : c,
+          ),
+        );
+      }
+      setCart([]);
+      recordPixelEvent('Purchase', `Order ${finalOrder.id} · ৳${finalOrder.total}`, {
+        value: finalOrder.total,
+        currency: 'BDT',
+      });
+
+      if (smsDelayTimerRef.current) {
+        clearTimeout(smsDelayTimerRef.current);
+      }
+      smsDelayTimerRef.current = setTimeout(() => {
+        setSmsNotification({
+          id: `sms-${finalOrder.id}-${Date.now()}`,
+          order: finalOrder,
+          shopName: settings.shopName,
+          supportPhone: settings.supportPhone,
+          deliveredLive,
+        });
+      }, 300);
+
+      return {ok: true, order: finalOrder};
+    } catch (err) {
+      const code = err instanceof Error ? err.message : '';
+      if (code === 'NON_JSON_RESPONSE') {
+        return {
+          ok: false,
+          error:
+            'Could not reach the store backend (you may need to refresh the page or open the published store link). Your order was NOT saved yet.',
+        };
+      }
+      return {
+        ok: false,
+        error:
+          'Unable to send order to the server. Please check your mobile data/Wi-Fi and tap Place Order again.',
+      };
+    }
   };
 
   const handleAddReview = (newRev: Omit<ProductReview, 'id' | 'createdAt'>) => {
@@ -998,6 +1081,12 @@ function StoreApp() {
 
   return (
     <div id="top" className="min-h-screen flex flex-col bg-white text-slate-900 overflow-x-hidden">
+      <SeoHead
+        settings={settings}
+        selectedCategory={selectedCategory}
+        activeProduct={activeProduct}
+        productsCount={products.length}
+      />
       <Header
         activeView={activeView}
         onChangeView={(v) => {
@@ -1094,6 +1183,8 @@ function StoreApp() {
             onChangeAdminPassword={handleChangeAdminPassword}
             onRefreshOrders={refreshAdminOrders}
             isRefreshingOrders={isRefreshingOrders}
+            syncError={adminSyncError}
+            lastSyncedAt={adminLastSyncedAt}
             onTestPixel={(pixelId) => {
               initFacebookPixel(pixelId);
               setPixelLogs((prev) => [
@@ -1110,6 +1201,7 @@ function StoreApp() {
         ) : (
           <>
             <HeroSection
+              shopName={settings.shopName}
               products={products}
               onSelectCategory={handleSelectCategory}
               onOpenProductById={(id) => {
@@ -1117,8 +1209,6 @@ function StoreApp() {
                 if (found) handleOpenProduct(found);
               }}
             />
-
-            <FestiveBanner onSelectCategory={handleSelectCategory} />
 
             <FlashSaleSection
               products={products}
@@ -1131,6 +1221,8 @@ function StoreApp() {
                 scrollToCatalog();
               }}
             />
+
+            <FestiveBanner onSelectCategory={handleSelectCategory} />
 
             <CategoryStrip
               selectedCategory={selectedCategory}

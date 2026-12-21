@@ -28,6 +28,10 @@ import {
   upsertUserState,
   verifyAdminPassword,
 } from './src/db/store.ts';
+import {
+  sendOrderEmailNotification,
+  sendOrderStatusEmailNotification,
+} from './src/lib/email.ts';
 import {sendOrderSmsNotification, sendOrderStatusSmsNotification} from './src/lib/sms.ts';
 import {type AuthRequest, optionalAuth, requireAuth} from './src/middleware/auth.ts';
 import type {OrderStatus, StoreSettings} from './src/types/store.ts';
@@ -90,6 +94,67 @@ async function startServer() {
     res.json({ok: true});
   });
 
+  const escapeXml = (str: string) =>
+    str
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&apos;');
+
+  const resolveBaseUrl = (req: Request) => {
+    const configured = process.env.APP_URL?.trim().replace(/\/+$/, '');
+    if (configured) return configured;
+    const host = req.get('host') || `localhost:${PORT}`;
+    return `${req.protocol}://${host}`;
+  };
+
+  // Search engine robots.txt with dynamic absolute sitemap URL
+  app.get('/robots.txt', (req: Request, res: Response) => {
+    const baseUrl = resolveBaseUrl(req);
+    res.type('text/plain').send(
+      `User-agent: *\nAllow: /\nDisallow: /api/\n\nSitemap: ${baseUrl}/sitemap.xml\n`,
+    );
+  });
+
+  // Dynamic XML sitemap listing homepage and all live products
+  app.get('/sitemap.xml', async (req: Request, res: Response) => {
+    const baseUrl = resolveBaseUrl(req);
+    const today = new Date().toISOString().slice(0, 10);
+    const urls: {loc: string; priority: string; changefreq: string}[] = [
+      {loc: `${baseUrl}/`, priority: '1.0', changefreq: 'daily'},
+    ];
+    try {
+      const bundle = await getStorefrontBundle();
+      for (const product of bundle.products) {
+        urls.push({
+          loc: `${baseUrl}/?product=${encodeURIComponent(product.id)}`,
+          priority: '0.8',
+          changefreq: 'weekly',
+        });
+      }
+    } catch {
+      // Fallback to homepage URL only if DB is momentarily unavailable
+    }
+
+    const xml =
+      `<?xml version="1.0" encoding="UTF-8"?>\n` +
+      `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
+      urls
+        .map(
+          (u) =>
+            `  <url>\n` +
+            `    <loc>${escapeXml(u.loc)}</loc>\n` +
+            `    <lastmod>${today}</lastmod>\n` +
+            `    <changefreq>${u.changefreq}</changefreq>\n` +
+            `    <priority>${u.priority}</priority>\n` +
+            `  </url>`,
+        )
+        .join('\n') +
+      `\n</urlset>\n`;
+    res.type('application/xml').send(xml);
+  });
+
   // Cloud host health check endpoint
   app.get('/api/health', async (_req: Request, res: Response) => {
     try {
@@ -150,9 +215,22 @@ async function startServer() {
   app.post('/api/orders', optionalAuth, async (req: AuthRequest, res: Response) => {
     try {
       const created = await createOrderInDb(req.body, req.user?.uid);
+      const rawCustomerEmail =
+        typeof req.body?.customerEmail === 'string' && req.body.customerEmail.trim()
+          ? req.body.customerEmail.trim()
+          : typeof req.user?.email === 'string'
+            ? req.user.email.trim()
+            : undefined;
       const publicSettings = await getPublicSettings();
-      const smsStatus = await sendOrderSmsNotification(created, publicSettings);
-      res.status(201).json({order: created, smsStatus});
+      const [smsStatus, emailStatus] = await Promise.all([
+        sendOrderSmsNotification(created, publicSettings),
+        sendOrderEmailNotification(created, publicSettings, rawCustomerEmail),
+      ]);
+      res.status(201).json({
+        order: rawCustomerEmail ? {...created, customerEmail: rawCustomerEmail} : created,
+        smsStatus,
+        emailStatus,
+      });
     } catch (error) {
       console.error('POST /api/orders failed:', error);
       res.status(500).json({error: 'Failed to place order.'});
@@ -312,6 +390,12 @@ async function startServer() {
       }
       const publicSettings = await getPublicSettings();
       void sendOrderStatusSmsNotification(updated, updated.status, publicSettings);
+      void sendOrderStatusEmailNotification(
+        updated,
+        updated.status,
+        publicSettings,
+        typeof req.body?.customerEmail === 'string' ? req.body.customerEmail : undefined,
+      );
       res.json({order: updated});
     } catch (error) {
       console.error('PATCH /api/admin/orders/:id failed:', error);
