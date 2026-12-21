@@ -32,6 +32,14 @@ Full-stack e-commerce storefront and seller admin dashboard built with React, Vi
 2. Configure your Cloud Run runtime environment variables (`DATABASE_URL` or `SQL_HOST`, `SQL_USER`, `SQL_PASSWORD`, `SQL_DB_NAME`, and `APP_URL`).
 3. Every push to `main` automatically runs typechecks, builds the app, and deploys to Cloud Run.
 
+### 4. Vercel (`vercel.json` + `api/index.ts`)
+1. Push this repository to GitHub and import it in Vercel (Vercel automatically detects `vercel.json` and deploys `api/index.ts` as the Express API serverless function).
+2. In **Vercel → Project Settings → Environment Variables**, add a PostgreSQL connection string:
+   - `DATABASE_URL` (e.g. from **Neon**, **Supabase**, or **Vercel Postgres**)
+   - Optional for order emails: `ADMIN_NOTIFY_EMAIL` (`tanvirhero7020@gmail.com`), `SMTP_USER`, `SMTP_PASS` (Gmail 16-char App Password)
+3. Redeploy on Vercel and verify `https://<your-app>.vercel.app/api/health` returns `{"status":"ok","database":"connected"}`.
+4. Add your `*.vercel.app` domain to Firebase Console Authorized domains below if using Google Sign-In.
+
 ### Firebase Google Login Domain Setup
 After deploying to a new custom or cloud URL (e.g. `*.onrender.com` or `*.up.railway.app`), add that domain under **Authentication → Settings → Authorized domains** in Firebase Console:
 `https://console.firebase.google.com/project/sodium-stream-0vxch/authentication/settings`

@@ -892,7 +892,17 @@ function StoreApp() {
           signal: controller.signal,
         });
         if (!res.ok) {
-          throw new Error(`HTTP ${res.status}`);
+          let serverError = `HTTP ${res.status}`;
+          try {
+            const ct = res.headers.get('content-type') || '';
+            if (ct.includes('application/json')) {
+              const errBody = (await res.json()) as {error?: string};
+              if (errBody?.error) {
+                serverError = `SERVER_MSG:${errBody.error}`;
+              }
+            }
+          } catch {}
+          throw new Error(serverError);
         }
         const contentType = res.headers.get('content-type') || '';
         if (!contentType.includes('application/json')) {
@@ -915,7 +925,10 @@ function StoreApp() {
         };
       } catch (err) {
         lastError = err instanceof Error ? err : new Error('Order request failed');
-        if (lastError.message === 'NON_JSON_RESPONSE') {
+        if (
+          lastError.message === 'NON_JSON_RESPONSE' ||
+          lastError.message.startsWith('SERVER_MSG:')
+        ) {
           break;
         }
         if (attempt === 0) {
@@ -978,11 +991,17 @@ function StoreApp() {
       return {ok: true, order: finalOrder};
     } catch (err) {
       const code = err instanceof Error ? err.message : '';
+      if (code.startsWith('SERVER_MSG:')) {
+        return {
+          ok: false,
+          error: code.slice('SERVER_MSG:'.length),
+        };
+      }
       if (code === 'NON_JSON_RESPONSE') {
         return {
           ok: false,
           error:
-            'Could not reach the store backend (you may need to refresh the page or open the published store link). Your order was NOT saved yet.',
+            'Could not reach the store backend API. Make sure the serverless API (/api/index.ts) is deployed and DATABASE_URL is set.',
         };
       }
       return {
